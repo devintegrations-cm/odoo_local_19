@@ -1,6 +1,9 @@
 services:
   web:
-    image: odoo:19.0
+    # Imagen propia (odoo:19.0 + google-auth), ver docker/Dockerfile.
+    build:
+      context: ./docker
+    image: odoo_col_19-web:19.0
     depends_on:
       - db
     command: >
