@@ -12,5 +12,9 @@ Odoo 17 no existían y desperdician papel térmico. Además, en español (`es_41
   lleva el **piso y la mesa**, se imprime siempre.
 - Imprime las **etiquetas en español**: *Pedido*, *Atendido por:*, *NOTA INTERNA*,
   *NOTA DEL CLIENTE*, *(DUPLICADO !)*. Desmarcado, vuelve el texto de Odoo con su traducción.
+- En restaurante, la referencia de la mesa sale **«Terraza - 5»** en vez de
+  «Terraza - T 5»: se quita la «T» y el número se sigue imprimiendo grande. No cambia
+  el nombre del pedido (selector de órdenes, `{order_name}` del recibo del cliente),
+  ni el recibo del cliente, ni qué se envía a cada impresora.
 
 No cambia qué se envía a cada impresora ni cuándo, ni el recibo del cliente.

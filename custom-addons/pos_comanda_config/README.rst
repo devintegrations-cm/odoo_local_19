@@ -4,7 +4,7 @@ POS - Configuración de comanda
 
 ..
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !! Generado por .claude/scripts/gen_readme.py          !!
+   !! Generado a partir de los fragmentos de readme/      !!
    !! Los cambios se sobrescriben: editar readme/*.md     !!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
@@ -31,48 +31,9 @@ Odoo 17 no existían y desperdician papel térmico. Además, en español (``es_4
   lleva el **piso y la mesa**, se imprime siempre.
 - Imprime las **etiquetas en español**: *Pedido*, *Atendido por:*, *NOTA INTERNA*,
   *NOTA DEL CLIENTE*, *(DUPLICADO !)*. Desmarcado, vuelve el texto de Odoo con su traducción.
-
-No cambia qué se envía a cada impresora ni cuándo, ni el recibo del cliente.
-
-**Table of contents**
-
-.. contents::
-   :local:
-
-Configuration
-=============
-
-En *Punto de Venta › Configuración › Puntos de venta*, abrir la caja y, en la pestaña
-**Configuración**, ir al bloque **Comanda de cocina**:
-
-- **Espacio superior (px)** — 0 por defecto, de 0 a 100: blanco arriba de la comanda.
-- **Espacio inferior (px)** — 0 por defecto, de 0 a 100: blanco al final del cuerpo.
-- **Mostrar empleado** — marcado por defecto: línea «Atendido por: …».
-- **Mostrar número de pedido** — marcado por defecto: línea «Pedido # N». No afecta al piso ni a
-  la mesa.
-- **Etiquetas en español** — marcado por defecto. Desmarcado, se usa el texto de Odoo en el idioma
-  del usuario.
-
-.. figure:: ../static/description/01_configuracion.png
-   :alt: Punto de Venta › Configuración › Puntos de venta › (caja) › Configuración: bloque «Comanda de cocina»
-
-   Punto de Venta › Configuración › Puntos de venta › (caja) › Configuración: bloque «Comanda de cocina»
-
-Para imprimir comandas, la caja necesita al menos una impresora de preparación. Los cambios se
-aplican la próxima vez que se carga el POS, y se pueden hacer con la sesión abierta.
-
-Usage
-=====
-
-No hay nada que hacer en la caja: al enviar el pedido a cocina (*Enviar* en restaurante, o al
-validar el pago en una caja sin mesas), la comanda sale con la configuración de esa caja. Con los
-valores por defecto sale sin blanco arriba ni abajo y con las etiquetas en español, también en
-la reimpresión (ícono de cubiertos) y en la comanda de notas:
-
-.. figure:: ../static/description/02_comanda_por_defecto.png
-   :alt: Comanda real con los valores por defecto: pedido, reimpresión y notas
-
-   Comanda real con los valores por defecto: pedido, reimpresión y notas
+- En restaurante, la referencia de la mesa sale **«Terraza - 5»** en lugar de «Terraza - T 5»:
+se quita la «T» y el número se sigue imprimiendo grande. Las mesas combinadas salen «1 & 2»,
+y los pedidos sin mesa (venta directa, autoservicio) no cambian.
 
 Al ocultar el empleado o el número de pedido, el piso y la mesa siguen impresos:
 
@@ -101,6 +62,9 @@ Known issues / Roadmap
 - «Guest: N» (comensales, de ``pos_restaurant``) es texto fijo en inglés del core y no se traduce;
   el módulo no lo toca.
 - La comanda solo de notas no lleva la marca de duplicado al reimprimirse: así lo hace el core.
+- El nombre del pedido (campo *Nombre* de *Órdenes*, búsqueda del selector) y el marcador
+  ``{order_name}`` de ``pos_ticket_customization`` siguen saliendo «T 5»: vienen de ``getName()`` y el
+  módulo no lo cambia.
 
 Credits
 =======

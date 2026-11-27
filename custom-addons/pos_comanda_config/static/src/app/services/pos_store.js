@@ -28,6 +28,24 @@ patch(PosStore.prototype, {
             show_reference: this.config.comanda_show_reference !== false,
             spanish_labels: this.config.comanda_spanish_labels !== false,
         };
+
+        // «T 5» → «5». El nombre de la mesa lo arma pos_restaurant en
+        // `getName()` ("T " + table_number, con " & 2" para las mesas hijas) y
+        // llega acá como `pos_reference` (preparationName). Solo se quita la
+        // «T »: el core lo sigue imprimiendo grande y pos_restaurant le
+        // antepone el piso («Terraza - 5»).
+        //
+        // El guard es doble: solo en cajas de restaurante y solo con pedido de
+        // mesa (`order.table_id`, el mismo que usa `getTable()`); el patrón
+        // "T " + dígito descarta además cualquier nombre flotante raro.
+        //
+        // Ojo: NO se cambia `getName()`. Además del POS, lo usan el selector de
+        // órdenes y `{order_name}` de pos_ticket_customization (recibo del
+        // cliente, QR de propina, WhatsApp), que quedan fuera de alcance.
+        const reference = data.pos_reference;
+        if (this.config.module_pos_restaurant && order.table_id && /^T \d/.test(reference)) {
+            data.pos_reference = reference.slice(2);
+        }
         return data;
     },
 });

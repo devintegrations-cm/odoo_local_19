@@ -1,6 +1,6 @@
 {
     'name': 'POS - Configuración de comanda',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Sales/Point of Sale',
     'summary': 'Ajusta el espaciado, el encabezado y los textos de la comanda de preparación del POS.',
     'author': 'Miguel Bolivar, Libertario Coffee',

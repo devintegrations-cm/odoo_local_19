@@ -12,6 +12,10 @@ Odoo 17 no existían y desperdician papel térmico. Además, en español (<code 
   lleva el <strong>piso y la mesa</strong>, se imprime siempre.</li>
 <li style="margin-bottom:7px;">Imprime las <strong>etiquetas en español</strong>: <em>Pedido</em>, <em>Atendido por:</em>, <em>NOTA INTERNA</em>,
   <em>NOTA DEL CLIENTE</em>, <em>(DUPLICADO !)</em>. Desmarcado, vuelve el texto de Odoo con su traducción.</li>
+<li style="margin-bottom:7px;">En restaurante, la referencia de la mesa sale <strong>«Terraza - 5»</strong> en vez de
+  «Terraza - T 5»: se quita la «T» y el número se sigue imprimiendo grande. No cambia
+  el nombre del pedido (selector de órdenes, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{order_name}</code> del recibo del cliente),
+  ni el recibo del cliente, ni qué se envía a cada impresora.</li>
 </ul>
 <p style="margin:0 0 12px;">No cambia qué se envía a cada impresora ni cuándo, ni el recibo del cliente.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
@@ -36,6 +40,9 @@ validar el pago en una caja sin mesas), la comanda sale con la configuración de
 valores por defecto sale sin blanco arriba ni abajo y con las etiquetas en español, también en
 la reimpresión (ícono de cubiertos) y en la comanda de notas:</p>
 <div class="lc-fig"><img alt="Comanda real con los valores por defecto: pedido, reimpresión y notas" src="02_comanda_por_defecto.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Comanda real con los valores por defecto: pedido, reimpresión y notas</p></div>
+<p style="margin:0 0 12px;">En restaurante, la referencia de la mesa sale <strong>«Terraza - 5»</strong> en lugar de «Terraza - T 5»:
+se quita la «T» y el número se sigue imprimiendo grande. Las mesas combinadas salen «1 &amp; 2»,
+y los pedidos sin mesa (venta directa, autoservicio) no cambian.</p>
 <p style="margin:0 0 12px;">Al ocultar el empleado o el número de pedido, el piso y la mesa siguen impresos:</p>
 <div class="lc-fig"><img alt="Comanda real con «Mostrar número de pedido» y «Mostrar empleado» desmarcados" src="03_comanda_opciones.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Comanda real con «Mostrar número de pedido» y «Mostrar empleado» desmarcados</p></div>
 <p style="margin:0 0 12px;">Con <strong>Etiquetas en español</strong> desmarcado vuelve el texto de Odoo en el idioma del usuario:</p>
@@ -47,6 +54,9 @@ la reimpresión (ícono de cubiertos) y en la comanda de notas:</p>
 <li style="margin-bottom:7px;">«Guest: N» (comensales, de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_restaurant</code>) es texto fijo en inglés del core y no se traduce;
   el módulo no lo toca.</li>
 <li style="margin-bottom:7px;">La comanda solo de notas no lleva la marca de duplicado al reimprimirse: así lo hace el core.</li>
+<li style="margin-bottom:7px;">El nombre del pedido (campo <em>Nombre</em> de <em>Órdenes</em>, búsqueda del selector) y el marcador
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{order_name}</code> de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ticket_customization</code> siguen saliendo «T 5»: vienen de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">getName()</code> y el
+  módulo no lo cambia.</li>
 </ul></div>
 <div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;"><b>Miguel Bolivar, Libertario Coffee</b><ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;">Miguel Bolivar</li>

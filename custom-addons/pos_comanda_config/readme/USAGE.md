@@ -5,6 +5,10 @@ la reimpresión (ícono de cubiertos) y en la comanda de notas:
 
 ![Comanda real con los valores por defecto: pedido, reimpresión y notas](../static/description/02_comanda_por_defecto.png)
 
+En restaurante, la referencia de la mesa sale **«Terraza - 5»** en lugar de «Terraza - T 5»:
+se quita la «T» y el número se sigue imprimiendo grande. Las mesas combinadas salen «1 & 2»,
+y los pedidos sin mesa (venta directa, autoservicio) no cambian.
+
 Al ocultar el empleado o el número de pedido, el piso y la mesa siguen impresos:
 
 ![Comanda real con «Mostrar número de pedido» y «Mostrar empleado» desmarcados](../static/description/03_comanda_opciones.png)
