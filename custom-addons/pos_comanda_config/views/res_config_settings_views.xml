@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!--
+        La configuración de la comanda vive en Ajustes › Punto de venta ›
+        Preparación, junto a las impresoras de cocina. Antes estaba en el
+        formulario de pos.config, que es también el popup de configuración
+        rápida del tablero del POS; se sacó de ahí por espacio.
+    -->
+    <record id="res_config_settings_view_form_comanda" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.pos.comanda</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@id='pos_preparation_section']" position="inside">
+                <setting id="pos_comanda_config" string="Comanda de cocina"
+                         help="Ajusta el espaciado, el encabezado y los textos de la comanda (ticket de preparación) que imprime este punto de venta.">
+                    <div class="content-group mt16">
+                        <div>
+                            <label for="pos_comanda_padding_top" string="Espacio superior (px)" class="o_light_label me-2"/>
+                            <field name="pos_comanda_padding_top" class="oe_inline" style="width: 5rem;"/>
+                        </div>
+                        <div class="mt8">
+                            <label for="pos_comanda_padding_bottom" string="Espacio inferior (px)" class="o_light_label me-2"/>
+                            <field name="pos_comanda_padding_bottom" class="oe_inline" style="width: 5rem;"/>
+                        </div>
+                        <div class="mt8">
+                            <field name="pos_comanda_show_employee"/>
+                            <label for="pos_comanda_show_employee" string="Mostrar empleado" class="o_light_label"/>
+                        </div>
+                        <div class="mt8">
+                            <field name="pos_comanda_show_reference"/>
+                            <label for="pos_comanda_show_reference" string="Mostrar número de pedido" class="o_light_label"/>
+                        </div>
+                        <div class="mt8">
+                            <field name="pos_comanda_spanish_labels"/>
+                            <label for="pos_comanda_spanish_labels" string="Etiquetas en español" class="o_light_label"/>
+                        </div>
+                    </div>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

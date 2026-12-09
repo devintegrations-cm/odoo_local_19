@@ -20,8 +20,8 @@ Odoo 17 no existían y desperdician papel térmico. Además, en español (<code 
 <p style="margin:0 0 12px;">No cambia qué se envía a cada impresora ni cuándo, ni el recibo del cliente.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
 <h2>Configuración</h2>
-<p style="margin:0 0 12px;">En <em>Punto de Venta › Configuración › Puntos de venta</em>, abrir la caja y, en la pestaña
-<strong>Configuración</strong>, ir al bloque <strong>Comanda de cocina</strong>:</p>
+<p style="margin:0 0 12px;">En <em>Punto de Venta › Configuración › Ajustes</em>, elegir la caja en <strong>Punto de venta</strong> (arriba) y
+bajar hasta la sección <strong>Preparación</strong>, ajuste <strong>Comanda de cocina</strong>:</p>
 <ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;"><strong>Espacio superior (px)</strong> — 0 por defecto, de 0 a 100: blanco arriba de la comanda.</li>
 <li style="margin-bottom:7px;"><strong>Espacio inferior (px)</strong> — 0 por defecto, de 0 a 100: blanco al final del cuerpo.</li>
@@ -31,9 +31,13 @@ Odoo 17 no existían y desperdician papel térmico. Además, en español (<code 
 <li style="margin-bottom:7px;"><strong>Etiquetas en español</strong> — marcado por defecto. Desmarcado, se usa el texto de Odoo en el idioma
   del usuario.</li>
 </ul>
-<div class="lc-fig"><img alt="Punto de Venta › Configuración › Puntos de venta › (caja) › Configuración: bloque «Comanda de cocina»" src="01_configuracion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Punto de Venta › Configuración › Puntos de venta › (caja) › Configuración: bloque «Comanda de cocina»</p></div>
+<div class="lc-fig"><img alt="Punto de Venta › Configuración › Ajustes › Preparación: ajuste «Comanda de cocina»" src="01_configuracion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Punto de Venta › Configuración › Ajustes › Preparación: ajuste «Comanda de cocina»</p></div>
 <p style="margin:0 0 12px;">Para imprimir comandas, la caja necesita al menos una impresora de preparación. Los cambios se
-aplican la próxima vez que se carga el POS, y se pueden hacer con la sesión abierta.</p>
+guardan con <strong>Guardar</strong> de Ajustes, se aplican la próxima vez que se carga el POS y se pueden hacer
+con la sesión abierta.</p>
+<p style="margin:0 0 12px;">Desde la versión 19.0.1.2.0 el ajuste ya no aparece en el formulario de la caja (ni en el popup de
+configuración rápida del tablero del POS): se movió a Ajustes por espacio. Los valores no cambian,
+siguen guardados en cada caja.</p>
 <h2>Uso</h2>
 <p style="margin:0 0 12px;">No hay nada que hacer en la caja: al enviar el pedido a cocina (<em>Enviar</em> en restaurante, o al
 validar el pago en una caja sin mesas), la comanda sale con la configuración de esa caja. Con los
