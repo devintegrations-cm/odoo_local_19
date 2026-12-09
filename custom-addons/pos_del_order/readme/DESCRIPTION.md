@@ -4,6 +4,9 @@ eliminar órdenes como siempre. Si no está, el POS oculta el ícono de borrar e
 *Órdenes* y rechaza la acción *Cancelar orden* con el aviso "No tiene permisos para eliminar una
 orden, contacte al líder de tienda.".
 
+Al cerrar la caja con órdenes abiertas, el aviso de Odoo ya no ofrece **Cancelar órdenes** (que
+cancelaba todas de una vez) a ningún empleado: solo **Revisar órdenes**.
+
 Existe para que un cajero o mesero no pueda borrar una orden abierta (y con ella la venta) sin
 pasar por el líder de tienda.
 

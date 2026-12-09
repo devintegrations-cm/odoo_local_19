@@ -28,8 +28,13 @@ el POS muestra el aviso *Advertencia* y la orden no se toca.
 - **Liberar la mesa**: el empleado no autorizado no puede liberar una mesa cuya orden (vacía) ya
   está guardada en el servidor; sale el mismo aviso. Una mesa abierta por error y nunca guardada se
   libera normalmente.
-- **Transferir o fusionar mesas y cierre de sesión**: Odoo elimina órdenes en esos flujos sin pasar
-  por la regla del módulo (ver *Limitaciones conocidas*).
+- **Cierre de caja con órdenes abiertas**: Odoo avisa "No puede cerrar el PdV si aún hay órdenes del
+  día en estado de borrador". Con el módulo, el aviso solo ofrece **Revisar órdenes**, que lleva a
+  la pantalla *Órdenes*. El botón **Cancelar órdenes** de Odoo, que cancelaba de una vez todas las
+  órdenes abiertas, ya no aparece **para ningún empleado**, autorizado o no. Las órdenes que sobran
+  las elimina uno por uno un empleado autorizado desde *Órdenes*, y después se cierra la caja.
+- **Transferir o fusionar mesas**: Odoo elimina la orden de origen sin pasar por la regla del
+  módulo (ver *Limitaciones conocidas*).
 
 ## Solución de problemas
 

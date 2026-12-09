@@ -4,7 +4,7 @@ Delete Pos Order
 
 ..
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !! Generado por .claude/scripts/gen_readme.py          !!
+   !! Generado a partir de los fragmentos de readme/      !!
    !! Los cambios se sobrescriben: editar readme/*.md     !!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
@@ -22,6 +22,9 @@ una lista de empleados autorizados. Si el empleado que tiene la caja está en la
 eliminar órdenes como siempre. Si no está, el POS oculta el ícono de borrar en la pantalla de
 *Órdenes* y rechaza la acción *Cancelar orden* con el aviso "No tiene permisos para eliminar una
 orden, contacte al líder de tienda.".
+
+Al cerrar la caja con órdenes abiertas, el aviso de Odoo ya no ofrece **Cancelar órdenes** (que
+cancelaba todas de una vez) a ningún empleado: solo **Revisar órdenes**.
 
 Existe para que un cajero o mesero no pueda borrar una orden abierta (y con ella la venta) sin
 pasar por el líder de tienda.
@@ -135,8 +138,13 @@ Casos especiales
 - **Liberar la mesa**: el empleado no autorizado no puede liberar una mesa cuya orden (vacía) ya
   está guardada en el servidor; sale el mismo aviso. Una mesa abierta por error y nunca guardada se
   libera normalmente.
-- **Transferir o fusionar mesas y cierre de sesión**: Odoo elimina órdenes en esos flujos sin pasar
-  por la regla del módulo (ver *Limitaciones conocidas*).
+- **Cierre de caja con órdenes abiertas**: Odoo avisa "No puede cerrar el PdV si aún hay órdenes del
+  día en estado de borrador". Con el módulo, el aviso solo ofrece **Revisar órdenes**, que lleva a
+  la pantalla *Órdenes*. El botón **Cancelar órdenes** de Odoo, que cancelaba de una vez todas las
+  órdenes abiertas, ya no aparece **para ningún empleado**, autorizado o no. Las órdenes que sobran
+  las elimina uno por uno un empleado autorizado desde *Órdenes*, y después se cierra la caja.
+- **Transferir o fusionar mesas**: Odoo elimina la orden de origen sin pasar por la regla del
+  módulo (ver *Limitaciones conocidas*).
 
 Solución de problemas
 ---------------------
@@ -166,9 +174,9 @@ Limitaciones conocidas
 - **Flujos de Odoo que no pasan por la regla.** El módulo intercepta ``beforeDeleteOrder``, que usan
   el ícono de *Órdenes* y *Cancelar orden*. Estos flujos llaman a ``deleteOrders`` directamente y no
   quedan restringidos: *Transferir / Fusionar* (la orden de origen se elimina después de pasar sus
-  líneas a la de destino), la opción *Cancelar
-  órdenes* del cierre de sesión cuando quedan órdenes abiertas y la sincronización entre
-  dispositivos del restaurante.
+  líneas a la de destino) y la sincronización entre dispositivos del restaurante. La opción
+  *Cancelar órdenes* del cierre de caja, que también llamaba a ``deleteOrders``, se quitó (ver
+  *Componentes*).
 - **Sin "Iniciar sesión como empleado" la regla no aplica.** Sin ``pos_hr`` activo en el punto de
   venta, ``getCashier()`` devuelve el usuario (``res.users``), cuyo id no se puede comparar con ids de
   empleados, así que el módulo permite borrar a cualquiera aunque la lista haya quedado cargada de
@@ -196,6 +204,12 @@ Componentes
 - ``static/src/app/screens/order_summary/order_summary.js``: parche de ``OrderSummary.unbookTable()``
   (*Liberar la mesa* de ``pos_restaurant``, que llama a ``deleteOrders`` sin ``beforeDeleteOrder``). Solo
   frena órdenes ya guardadas en el servidor; una mesa abierta por error se sigue liberando.
+- ``static/src/app/components/closing_popup/closing_popup.js``: parche de
+  ``ClosePosPopup.handleClosingError()``. Dibuja el aviso de órdenes abiertas sin el botón
+  *Cancelar órdenes* (el diálogo no lo muestra si no recibe ``cancel``), para todos los empleados.
+  Las respuestas de ``pos_closing_validation`` (marcadas con ``cash_validation``) se delegan a ``super``,
+  así que los dos parches funcionan en cualquier orden de carga. Si Odoo cambia el cuerpo de
+  ``handleClosingError`` en una versión futura, este parche lo reproduce y hay que revisarlo.
 - El campo llega al POS sin cargador propio: ``pos.config`` no define ``_load_pos_data_fields`` y el
   POS lee todos sus campos.
 
@@ -220,6 +234,7 @@ Authors
 -------
 
 - Osmar Toloza
+- Miguel Bolivar
 
 Contributors
 ------------

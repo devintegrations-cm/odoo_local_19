@@ -4,11 +4,32 @@ una lista de empleados autorizados. Si el empleado que tiene la caja está en la
 eliminar órdenes como siempre. Si no está, el POS oculta el ícono de borrar en la pantalla de
 <em>Órdenes</em> y rechaza la acción <em>Cancelar orden</em> con el aviso "No tiene permisos para eliminar una
 orden, contacte al líder de tienda.".</p>
+<p style="margin:0 0 12px;">Al cerrar la caja con órdenes abiertas, el aviso de Odoo ya no ofrece <strong>Cancelar órdenes</strong> (que
+cancelaba todas de una vez) a ningún empleado: solo <strong>Revisar órdenes</strong>.</p>
 <p style="margin:0 0 12px;">Existe para que un cajero o mesero no pueda borrar una orden abierta (y con ella la venta) sin
 pasar por el líder de tienda.</p>
 <p style="margin:0 0 12px;">Con la lista vacía, todos los empleados pueden eliminar órdenes. Así se comportaba el POS antes de
 instalar el módulo.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
+<h2>Instalación</h2>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Dependencias</h2>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale</code> y <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_hr</code> (Odoo Community). <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_hr</code> hace falta porque el permiso se asigna a
+  empleados (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">hr.employee</code>) y se evalúa sobre el empleado que inició sesión en el POS. No hay
+  dependencias externas ni librerías de Python adicionales.</li>
+</ul>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Pasos de instalación</h2>
+<p style="margin:0 0 12px;">Instalar el módulo desde <em>Aplicaciones</em>. No crea modelos ni permisos de acceso: agrega un campo a
+la configuración del punto de venta y dos archivos JavaScript al POS. Después de instalar o
+actualizar, hay que <strong>volver a entrar al POS</strong> desde el backend para que cargue los archivos
+nuevos.</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Migración desde Odoo 17</h2>
+<p style="margin:0 0 12px;">El campo conserva el nombre técnico y la tabla de relación de Odoo 17 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">able_del_employee_ids</code>,
+<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_config_able_del_employee_rel</code>), así que la lista de empleados autorizados se mantiene sin
+script de datos.</p>
+<p style="margin:0 0 12px;">Cambió el identificador de la vista de Ajustes (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">view_hr_employee_inh_form</code> pasó a
+<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">res_config_settings_view_form_inherit_pos_del_order</code>). Al actualizar, Odoo borra la vista vieja y
+crea la nueva, sin intervención manual.</p>
 <h2>Configuración</h2>
 <p style="margin:0 0 12px;">Ir a <em>Punto de venta › Configuración › Ajustes</em>, elegir el punto de venta en la parte superior y
 buscar el bloque <strong>Interfaz de PdV</strong>.</p>
@@ -53,8 +74,13 @@ el POS muestra el aviso <em>Advertencia</em> y la orden no se toca.</p>
 <li style="margin-bottom:7px;"><strong>Liberar la mesa</strong>: el empleado no autorizado no puede liberar una mesa cuya orden (vacía) ya
   está guardada en el servidor; sale el mismo aviso. Una mesa abierta por error y nunca guardada se
   libera normalmente.</li>
-<li style="margin-bottom:7px;"><strong>Transferir o fusionar mesas y cierre de sesión</strong>: Odoo elimina órdenes en esos flujos sin pasar
-  por la regla del módulo (ver <em>Limitaciones conocidas</em>).</li>
+<li style="margin-bottom:7px;"><strong>Cierre de caja con órdenes abiertas</strong>: Odoo avisa "No puede cerrar el PdV si aún hay órdenes del
+  día en estado de borrador". Con el módulo, el aviso solo ofrece <strong>Revisar órdenes</strong>, que lleva a
+  la pantalla <em>Órdenes</em>. El botón <strong>Cancelar órdenes</strong> de Odoo, que cancelaba de una vez todas las
+  órdenes abiertas, ya no aparece <strong>para ningún empleado</strong>, autorizado o no. Las órdenes que sobran
+  las elimina uno por uno un empleado autorizado desde <em>Órdenes</em>, y después se cierra la caja.</li>
+<li style="margin-bottom:7px;"><strong>Transferir o fusionar mesas</strong>: Odoo elimina la orden de origen sin pasar por la regla del
+  módulo (ver <em>Limitaciones conocidas</em>).</li>
 </ul>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Solución de problemas</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
@@ -80,9 +106,9 @@ el POS muestra el aviso <em>Advertencia</em> y la orden no se toca.</p>
 <li style="margin-bottom:7px;"><strong>Flujos de Odoo que no pasan por la regla.</strong> El módulo intercepta <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">beforeDeleteOrder</code>, que usan
   el ícono de <em>Órdenes</em> y <em>Cancelar orden</em>. Estos flujos llaman a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">deleteOrders</code> directamente y no
   quedan restringidos: <em>Transferir / Fusionar</em> (la orden de origen se elimina después de pasar sus
-  líneas a la de destino), la opción <em>Cancelar
-  órdenes</em> del cierre de sesión cuando quedan órdenes abiertas y la sincronización entre
-  dispositivos del restaurante.</li>
+  líneas a la de destino) y la sincronización entre dispositivos del restaurante. La opción
+  <em>Cancelar órdenes</em> del cierre de caja, que también llamaba a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">deleteOrders</code>, se quitó (ver
+  <em>Componentes</em>).</li>
 <li style="margin-bottom:7px;"><strong>Sin "Iniciar sesión como empleado" la regla no aplica.</strong> Sin <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_hr</code> activo en el punto de
   venta, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">getCashier()</code> devuelve el usuario (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">res.users</code>), cuyo id no se puede comparar con ids de
   empleados, así que el módulo permite borrar a cualquiera aunque la lista haya quedado cargada de
@@ -109,6 +135,12 @@ el POS muestra el aviso <em>Advertencia</em> y la orden no se toca.</p>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/screens/order_summary/order_summary.js</code>: parche de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">OrderSummary.unbookTable()</code>
   (<em>Liberar la mesa</em> de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_restaurant</code>, que llama a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">deleteOrders</code> sin <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">beforeDeleteOrder</code>). Solo
   frena órdenes ya guardadas en el servidor; una mesa abierta por error se sigue liberando.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/components/closing_popup/closing_popup.js</code>: parche de
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ClosePosPopup.handleClosingError()</code>. Dibuja el aviso de órdenes abiertas sin el botón
+  <em>Cancelar órdenes</em> (el diálogo no lo muestra si no recibe <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">cancel</code>), para todos los empleados.
+  Las respuestas de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_closing_validation</code> (marcadas con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">cash_validation</code>) se delegan a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">super</code>,
+  así que los dos parches funcionan en cualquier orden de carga. Si Odoo cambia el cuerpo de
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">handleClosingError</code> en una versión futura, este parche lo reproduce y hay que revisarlo.</li>
 <li style="margin-bottom:7px;">El campo llega al POS sin cargador propio: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.config</code> no define <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">_load_pos_data_fields</code> y el
   POS lee todos sus campos.</li>
 </ul>
@@ -125,7 +157,7 @@ el POS muestra el aviso <em>Advertencia</em> y la orden no se toca.</p>
   POS no tiene test automático: se valida a mano en el navegador.</li>
 <li style="margin-bottom:7px;">En <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">doc/historial_16_17/</code> quedan las notas de la migración 16→17, solo como historial.</li>
 </ul></div>
-<div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;"><b>Osmar Toloza</b><ul style="margin:0 0 14px;padding-left:22px;">
+<div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;"><b>Osmar Toloza, Miguel Bolivar</b><ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;">Osmar Toloza</li>
 <li style="margin-bottom:7px;">Miguel Bolivar</li>
 </ul></div>
