@@ -74,11 +74,22 @@ concepto a mano con **Agregar información**.
 
 ## Solución de problemas
 
-- **"Sin respuesta del datáfono" en todos los cobros.** El navegador no llega al puente. Revisar
-  que el contenedor `websocket-api-credibanco` esté corriendo en la caja y que *Host del datáfono* y
-  *Puerto* apunten a ese equipo. Si el POS se abre por **https**, el navegador usa `wss://` y el
-  puente no tiene TLS: la conexión falla siempre (ver *Limitaciones*).
-- **"Error en la trama" o "Campo no corresponde".** La respuesta no se pudo leer o un valor no
+- **"Error en la petición al datafono" en todos los cobros.** El navegador no llega al puente, o el
+  puente contestó vacío. Revisar que el puente esté corriendo, que *Host del datáfono* y *Puerto*
+  apunten a ese equipo y que el *Nombre de la terminal* exista en su `tcpIp.ini` (el puente v1
+  contesta vacío a una terminal que no conoce). El POS usa siempre `ws://`: si se abre por
+  **https**, el navegador de la caja debe permitir contenido inseguro hacia el puente, como en 17.
+  La consola del navegador (F12) dice cuál fue: «respuesta ilegible del puente», «el datáfono no
+  respondió a esta transacción» (con los segundos esperados) o «respuesta de otra transacción
+  ignorada».
+- **"Falta el nombre de la terminal".** El método de pago no tiene *Nombre de la terminal*; el POS
+  no envió nada. Llenarlo en *Credibanco Settings* y volver a entrar a la caja. En staging es lo
+  esperado: la neutralización lo vacía.
+- **"Recuperar venta" después de "Error en la petición al datafono".** La trama salió y el puente no
+  dio una respuesta que diga qué pasó (o se recargó la página durante el cobro). Recuperar (en el
+  datáfono, TECLA 3 y luego TECLA 9); si nunca confirma, eliminar la línea solo después de verificar
+  en el datáfono que la venta no se aprobó.
+- **"Error en la trama." o "Campo no corresponde".** La respuesta no se pudo leer o un valor no
   cumple el formato del datáfono. Revisar que el *Nombre de la terminal* coincida con `tcpIp.ini` y
   avisar a IT.
 - **"El número de caja excede el protocolo".** La sesión y el cajero forman un número de más de 10

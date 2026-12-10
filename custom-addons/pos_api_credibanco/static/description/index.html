@@ -21,49 +21,6 @@ puente habla por TCP/IP con el datáfono.</p>
 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal = 'credibanco'</code>), que es el que evita dos pagos electrónicos a la vez y
 maneja los estados de la línea.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
-<h2>Instalación</h2>
-<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Dependencias</h2>
-<ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale</code> (Odoo Community). No hay dependencias de Python adicionales.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_voucher_num</code> es <strong>opcional</strong>: si está instalado, el número de aprobación se copia también a
-  su campo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">voucher_num</code>. En Odoo 17 era una dependencia obligatoria; en 19 la integración es por
-  valor y este módulo se instala sin él.</li>
-<li style="margin-bottom:7px;"><strong>Servicio puente WebSocket</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">websocket-api-credibanco</code> (imagen Docker
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">soportedevlibertario/api_credibanco</code>), instalado en el equipo de cada caja. Expone el WebSocket
-  en el puerto <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> (ruta <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">/ws</code>) y escucha al datáfono en el puerto TCP <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code>. Su código y su
-  guía de instalación están en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco-main/</code> dentro de este módulo; Odoo no lo instala ni
-  lo arranca.</li>
-<li style="margin-bottom:7px;"><strong>Datáfono Credibanco</strong> en la misma red que la caja, configurado desde su menú técnico con la IP y
-  el puerto del equipo de la caja. La integración se desarrolló con un Ingenico Lane/3000.</li>
-</ul>
-<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Pasos de instalación</h2>
-<ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;">En el equipo de la caja: instalar Docker y levantar el puente con el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">stack.yml</code> de
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco-main/</code> (ver su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">README.md</code>). En <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">resource/tcpIp.ini</code> del puente se asocia la IP de
-  cada datáfono con el <strong>nombre de terminal</strong> (por ejemplo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>) que luego se configura en
-  Odoo.</li>
-<li style="margin-bottom:7px;">En Odoo: instalar el módulo desde <em>Aplicaciones</em>. Crea el modelo del desglose
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.payment.credibanco</code>), el asistente de carga manual, los campos de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.payment</code> y
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.payment.method</code>, y el menú <em>Credibanco Settings</em>.</li>
-<li style="margin-bottom:7px;">Configurar el método de pago (ver <em>Configuración</em>) y <strong>volver a entrar al POS</strong> desde el backend
-  para que cargue los archivos y los datos nuevos.</li>
-</ul>
-<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Migración desde Odoo 17</h2>
-<ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;">En 17 la terminal se activaba con la casilla <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">enable_pos_credibanco</code> del método de pago. El script
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.0/pre-migration.py</code> pasa esos métodos a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal = 'credibanco'</code>
-  e <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Integración = Terminal</code>. Solo toca los métodos que tenían la casilla marcada y que no tenían
-  otra terminal asignada, así que se puede ejecutar más de una vez. Si la columna vieja no existe
-  (instalación nueva), no hace nada.</li>
-<li style="margin-bottom:7px;">Nombre, host y puerto del datáfono conservan el mismo nombre técnico que en 17
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_payment_terminal_name</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ip_host</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_websocket_port</code>) y no necesitan script. El script
-  <strong>no rellena</strong> los valores que en 17 se asumían cuando estaban vacíos (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code>,
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code>): un método migrado sin esos datos no se puede guardar hasta completarlos.</li>
-<li style="margin-bottom:7px;"><strong>Número de voucher</strong>: el código de 19 escribe en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">voucher_num</code> (en 17 el campo se llamaba
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">vaucher_num</code>). El renombre de la columna y de los datos lo hace <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_voucher_num</code> en su
-  migración <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">19.0.1.1.0</code>; este módulo no migra datos de voucher.</li>
-<li style="margin-bottom:7px;">Los ajustes de <em>Payment Terminals</em> de 17 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">module_pos_credibanco</code> en Ajustes) no se portaron.</li>
-</ul>
 <h2>Configuración</h2>
 <p style="margin:0 0 12px;">Ir a <em>Punto de venta › Configuración › Credibanco Settings</em> (solo lo ven los responsables del POS).
 La lista muestra <strong>todos</strong> los métodos de pago con su terminal, nombre, host y puerto; no permite
@@ -75,17 +32,21 @@ crear ni borrar. Abrir el método que va a cobrar con el datáfono.</p>
 <li style="margin-bottom:7px;"><strong>Integración</strong> = <em>Terminal</em> y luego <strong>Integrar con</strong> = <em>Credibanco</em>. Obligatorios. <em>Integrar
   con</em> solo aparece con la integración en <em>Terminal</em> y un diario que no sea de efectivo. Al elegir
   Credibanco aparece el bloque <strong>Datáfono Credibanco</strong>.</li>
-<li style="margin-bottom:7px;"><strong>Nombre de la terminal</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_payment_terminal_name</code>). Obligatorio, sin valor por defecto. Es
-  el prefijo que lleva cada trama y debe coincidir con el nombre que el puente asocia a la IP del
-  datáfono en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> (por ejemplo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>).</li>
-<li style="margin-bottom:7px;"><strong>Host del datáfono</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ip_host</code>). Obligatorio, sin valor por defecto. Pese al nombre, es la
-  IP o el nombre del <strong>equipo donde corre el puente</strong>, tal como lo ve el navegador de la caja: el
-  navegador se conecta directo a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://&lt;host&gt;:&lt;puerto&gt;/ws</code> (o <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">wss://</code> si el POS se abre por https).</li>
+<li style="margin-bottom:7px;"><strong>Nombre de la terminal</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_payment_terminal_name</code>). Obligatorio. Es el prefijo que lleva
+  cada trama y debe coincidir con el nombre que el puente asocia a la IP del datáfono en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>
+  (por ejemplo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>). Sin él el POS no envía nada y avisa «Falta el nombre de la terminal» (17
+  usaba <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code> por defecto; 19 no, porque la higiene de staging y la neutralización lo vacían a
+  propósito para que una base de pruebas no llegue a un datáfono real).</li>
+<li style="margin-bottom:7px;"><strong>Host del datáfono</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ip_host</code>). Obligatorio al guardar el método. Pese al nombre, es la IP
+  o el nombre del <strong>equipo donde corre el puente</strong>, tal como lo ve el navegador de la caja: el
+  navegador se conecta directo a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://&lt;host&gt;:&lt;puerto&gt;/ws</code> (siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>, como en 17). Vacío en un
+  método traído de 17, el POS usa <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code>, como 17.</li>
 <li style="margin-bottom:7px;"><strong>Puerto</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_websocket_port</code>). Obligatorio; <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> por defecto, que es el puerto del puente.</li>
-<li style="margin-bottom:7px;"><strong>Espera de respuesta (s)</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_timeout</code>). Opcional; <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">100</code> por defecto en métodos
-  nuevos. Pasado ese tiempo sin respuesta, la venta queda pendiente de recuperar. Debe ser mayor
-  que los 90 s que espera el propio puente (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">LONG_TIMEOUT</code> en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>), para que el primero en
-  rendirse sea el datáfono y el cajero vea su error.</li>
+<li style="margin-bottom:7px;"><strong>Espera de respuesta (s)</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_timeout</code>). Opcional; <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">150</code> por defecto (la migración a
+  19.0.1.0.5 sube a 150 los métodos con 120 o menos). Pasado ese tiempo sin respuesta, la
+  venta queda pendiente de recuperar. Debe ser mayor que lo que puede esperar el propio puente
+  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">SHORT_TIMEOUT</code> 30 s + <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">LONG_TIMEOUT</code> 90 s en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>, más el arranque de su cliente TEF), para
+  que el primero en rendirse sea el datáfono y el cajero vea su error.</li>
 <li style="margin-bottom:7px;"><strong>Diario</strong>: uno de banco. Un método de efectivo no puede ser terminal Credibanco.</li>
 <li style="margin-bottom:7px;"><strong>Punto de venta</strong>: agregar el método a los puntos de venta que lo usan.</li>
 </ul>
@@ -169,11 +130,22 @@ concepto a mano con <strong>Agregar información</strong>.</p>
 <div class="lc-fig"><img alt="Ficha del pago: número de aprobación y desglose de la respuesta del datáfono" src="04_informacion_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ficha del pago: número de aprobación y desglose de la respuesta del datáfono</p></div>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Solución de problemas</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>"Sin respuesta del datáfono" en todos los cobros.</strong> El navegador no llega al puente. Revisar
-  que el contenedor <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">websocket-api-credibanco</code> esté corriendo en la caja y que <em>Host del datáfono</em> y
-  <em>Puerto</em> apunten a ese equipo. Si el POS se abre por <strong>https</strong>, el navegador usa <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">wss://</code> y el
-  puente no tiene TLS: la conexión falla siempre (ver <em>Limitaciones</em>).</li>
-<li style="margin-bottom:7px;"><strong>"Error en la trama" o "Campo no corresponde".</strong> La respuesta no se pudo leer o un valor no
+<li style="margin-bottom:7px;"><strong>"Error en la petición al datafono" en todos los cobros.</strong> El navegador no llega al puente, o el
+  puente contestó vacío. Revisar que el puente esté corriendo, que <em>Host del datáfono</em> y <em>Puerto</em>
+  apunten a ese equipo y que el <em>Nombre de la terminal</em> exista en su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> (el puente v1
+  contesta vacío a una terminal que no conoce). El POS usa siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>: si se abre por
+  <strong>https</strong>, el navegador de la caja debe permitir contenido inseguro hacia el puente, como en 17.
+  La consola del navegador (F12) dice cuál fue: «respuesta ilegible del puente», «el datáfono no
+  respondió a esta transacción» (con los segundos esperados) o «respuesta de otra transacción
+  ignorada».</li>
+<li style="margin-bottom:7px;"><strong>"Falta el nombre de la terminal".</strong> El método de pago no tiene <em>Nombre de la terminal</em>; el POS
+  no envió nada. Llenarlo en <em>Credibanco Settings</em> y volver a entrar a la caja. En staging es lo
+  esperado: la neutralización lo vacía.</li>
+<li style="margin-bottom:7px;"><strong>"Recuperar venta" después de "Error en la petición al datafono".</strong> La trama salió y el puente no
+  dio una respuesta que diga qué pasó (o se recargó la página durante el cobro). Recuperar (en el
+  datáfono, TECLA 3 y luego TECLA 9); si nunca confirma, eliminar la línea solo después de verificar
+  en el datáfono que la venta no se aprobó.</li>
+<li style="margin-bottom:7px;"><strong>"Error en la trama." o "Campo no corresponde".</strong> La respuesta no se pudo leer o un valor no
   cumple el formato del datáfono. Revisar que el <em>Nombre de la terminal</em> coincida con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> y
   avisar a IT.</li>
 <li style="margin-bottom:7px;"><strong>"El número de caja excede el protocolo".</strong> La sesión y el cajero forman un número de más de 10
@@ -198,28 +170,43 @@ concepto a mano con <strong>Agregar información</strong>.</p>
   la 81, ausente en la respuesta de compra). La 80 es <em>Compra Neta</em>, no la propina, y en los pagos
   Credibanco de producción siempre vale 0. Falta confirmar con un voucher real que la 40 de la
   respuesta incluye la propina enviada en la 81.</li>
-<li style="margin-bottom:7px;"><strong>POS por https.</strong> Con https el navegador usa <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">wss://</code>, y el puente actual no tiene TLS: ningún
-  cobro conecta. En 17 la URL era siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>. Hoy el POS tiene que abrirse por http en la red
-  local, o el puente necesita TLS.</li>
-<li style="margin-bottom:7px;"><strong>Anular solo antes de validar.</strong> El botón <em>Revertir</em> existe solo en la pantalla de pago y se
-  pierde al enviar otra línea electrónica. Con <em>Validar órdenes de forma automática</em> activo, un pago
-  que cubre todo el pedido lo valida enseguida y ya no se puede anular desde el POS. Los pedidos de
-  reembolso tampoco pasan por el datáfono: el monto negativo se rechaza ("El monto a pagar debe ser
-  mayor que 0").</li>
-<li style="margin-bottom:7px;"><strong>Desglose solo al crear el pago.</strong> La respuesta se convierte en desglose y en voucher en el
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">create</code> de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.payment</code>. Si el pago ya estaba sincronizado (pedido de restaurante guardado antes
-  de pagar) y llega como <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">write</code>, se guarda la respuesta cruda pero no el desglose ni el voucher.</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> siempre, como en 17.</strong> El puente v1 no tiene TLS. Si el POS se abre por https (Odoo.sh),
+  el navegador de la tienda debe permitir <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> hacia la IP del puente, igual que en 17.</li>
+<li style="margin-bottom:7px;"><strong>Anular solo antes de validar.</strong> La anulación se dispara con la X de la línea aprobada (como en
+  17) o con <em>Reverse</em>, y solo en la pantalla de pago, antes de pulsar «Validar» (desde 19.0.1.0.4 un
+  cobro Credibanco no valida la orden solo, aunque la caja tenga <em>Validar órdenes de forma
+  automática</em>). Los pedidos de reembolso tampoco pasan por el datáfono ("El monto a pagar no puede ser igual o
+  menor a 0.").</li>
+<li style="margin-bottom:7px;"><strong>Clave de supervisor en pantalla.</strong> El aviso de anulación muestra «TECLA 6 -&gt; CLAVE 3141», igual
+  que 17 (decisión del usuario, 2026-11-23): la clave queda en el código y a la vista del cajero.</li>
+<li style="margin-bottom:7px;"><strong>Recuperación.</strong> Textos de 17, pero con «Más tarde» y hasta 3 intentos (decisión del usuario,
+  2026-11-23); en 17 no se podía posponer. Solo una aprobación (00) o un rechazo (02) cierran la
+  venta; cualquier otra respuesta cuenta como intento y la deja recuperable. Si el datáfono nunca
+  confirma, el cajero puede eliminar la línea declarando que verificó en el datáfono que no se aprobó.</li>
 <li style="margin-bottom:7px;"><strong>Respuestas compartidas.</strong> El puente reenvía cada respuesta a todas las conexiones abiertas. El
-  POS solo acepta una respuesta de venta si trae su caja (42) y su número de transacción (53), y una
-  anulación de un pago aprobado si trae su recibo (43). Las respuestas de recuperación y de
-  anulación de una venta en curso no traen esos datos y se aceptan tal cual: dos cajas sobre el
-  mismo puente podrían cruzarlas.</li>
+  POS descarta una respuesta de venta si su caja (42) o su número de transacción (53) contradicen lo
+  enviado, y una aprobación de venta que no trae ninguna de las dos igual; en la anulación de un
+  pago aprobado, si su recibo (43) no coincide. Ceros a la izquierda, espacios y posiciones vacías no
+  cuentan (19.0.1.0.5). El cajero (83) no se compara. Las respuestas de recuperación y de anulación
+  de una venta en curso no traen esas referencias en el v1 y se aceptan tal cual; un mensaje
+  ilegible de otra caja corta la espera, pero la venta queda recuperable. Dos cajas sobre el mismo
+  puente pueden obligarse así a recuperar; lo seguro es un puente por datáfono.</li>
+<li style="margin-bottom:7px;"><strong>Formato del puente en cada tienda.</strong> Si un puente v1 corre con un <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>
+  distinto del suyo, sus claves fijas quedan corridas y la posición «53» trae otro dato: el POS
+  descartaría las aprobaciones y la consola diría «respuesta de otra transacción ignorada» con lo
+  esperado y lo recibido. En 17 no se notaba porque solo se leían 0, 1 y 40. Las 67 924 respuestas de
+  17 tienen la 53 bien; revisar la consola si una tienda deja de aprobar.</li>
+<li style="margin-bottom:7px;"><strong>Dos puentes en producción.</strong> El v1 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco:latest</code>, el de 17) devuelve en la compra 42,
+  53 y 83 y reenvía <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">""</code> cuando su cliente TEF no imprime <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Response:</code>; el v2 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">:v2</code>, julio 2026)
+  arma la respuesta con su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>, no devuelve 53 ni 83 y responde <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{"0":"99"}</code> cuando
+  falla. El POS acepta los dos formatos; conviene saber cuál corre en cada tienda (ver
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">auditoria/stg19/credibanco_prod19.sh</code>).</li>
 <li style="margin-bottom:7px;"><strong>Puente sin autenticación</strong> en la red local, y escribe en su salida estándar lo que recibe y lo
   que responde el datáfono (incluidos datos de la tarjeta).</li>
 <li style="margin-bottom:7px;"><strong>Impuestos mixtos.</strong> Si el pedido tiene al menos un impuesto IVA, INC o Impoconsumo, los
   impuestos de otros grupos (p. ej. <em>Redem</em>) no se informan y el cobro sigue sin aviso, como en 17.</li>
-<li style="margin-bottom:7px;"><strong>Cajero (83).</strong> Viaja el primer nombre del cajero, recortado a 12 caracteres. Falta confirmar
-  qué espera el banco para la conciliación.</li>
+<li style="margin-bottom:7px;"><strong>Cajero (83).</strong> Viaja el primer nombre del cajero; si pasa de 12 caracteres el cobro se rechaza
+  con el error de dígitos de 17 (p. ej. el usuario «Administrator» de una base nueva).</li>
 <li style="margin-bottom:7px;">Los códigos de error de E/S del puente (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">MSG_CODE_1</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">MSG_CODE_2</code>) no están mapeados porque no
   se confirmó su código en la respuesta: salen con el mensaje genérico de rechazo.</li>
 <li style="margin-bottom:7px;"><strong>Interfaz.</strong> La lista <em>Credibanco Settings</em> muestra todos los métodos de pago sin filtrar, con
@@ -251,6 +238,9 @@ concepto a mano con <strong>Agregar información</strong>.</p>
   <em>Recuperar venta</em>).</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/components/popups/text_list_popup/</code>: diálogo <em>Valores de la transacción</em>.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.0/pre-migration.py</code>: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">enable_pos_credibanco</code> → <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal</code>.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.5/post-migration.py</code>: espera de respuesta de 120 s o menos → 150 s.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">data/neutralize.sql</code>: en una base neutralizada (staging de Odoo.sh), métodos sin nombre de
+  terminal y con un host que no resuelve.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco-main/</code>: código, recursos (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>,
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>) y guía de instalación del puente. Odoo no lo carga.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tools/credibanco_fake_terminal.py</code>: simulador de datáfono para desarrollo
@@ -260,10 +250,25 @@ concepto a mano con <strong>Agregar información</strong>.</p>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Notas para mantenimiento</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;"><strong>La trama es la certificada.</strong> El número de caja (42 = sesión + cajero), el orden de los campos,
-  el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">0</code> de la posición 84 y el LRC reproducen lo que enviaba Odoo 17. El número de transacción
-  (53) sí cambió: sale de una secuencia por método de pago (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">000001</code>…) y no de sesión + pedido +
-  línea. No se rellenan ni se recortan valores: el puente
-  rellena cada campo a su longitud (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>) y un valor que no cabe se rechaza con mensaje.</li>
+  el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">0</code> de la posición 84, el LRC y el número de transacción (53 = sesión + número del pedido +
+  posición de la línea de pago) reproducen lo que enviaba Odoo 17. En 19 el número del pedido en el
+  navegador es el contador del dispositivo de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_reference</code> (el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sequence_number</code> del servidor
+  llega solo al sincronizar), que nunca se reinicia: se conservan solo los últimos dígitos que caben
+  en los 10 caracteres de la 53 (19.0.1.0.5; en 17 el número se reiniciaba con cada sesión). La
+  reserva de números por método (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">reserve_credibanco_transaction_numbers</code>) queda en el servidor sin
+  uso. No se rellenan ni se recortan los demás valores: el puente rellena cada campo a su longitud
+  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>) y un valor que no cabe se rechaza con mensaje.</li>
+<li style="margin-bottom:7px;"><strong>Valores por defecto.</strong> Host y puerto vacíos viajan como <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code> y <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code>, igual que en 17
+  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">DEFAULTS17</code> en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_terminal.js</code>). El nombre de la terminal <strong>no</strong> tiene valor por
+  defecto (17 usaba <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>): vacío, el POS no envía nada. No agregárselo: la higiene de staging y
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">data/neutralize.sql</code> lo vacían para que una base de pruebas no cobre en un datáfono real.</li>
+<li style="margin-bottom:7px;"><strong>Marca de venta pendiente.</strong> Se pone antes de enviar la venta y solo se quita con 00, con un
+  rechazo (02, 05, 06, 09–12, código sin mapear) o si la trama no salió. Sin respuesta, ilegible,
+  99, 03 y 13 la dejan. En la recuperación solo 00 y 02 la quitan. No volver a liberarla con
+  respuestas que no dicen nada de la venta: es lo que permitía cobrar dos veces.</li>
+<li style="margin-bottom:7px;"><strong>Correlación de respuestas.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">answerMatches</code> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_protocol.js</code>) es la única regla para
+  aceptar o descartar una respuesta. No volver a comparar el 83: en 19.0.1.0.4 eso podía dejar en
+  «pendiente» ventas que el datáfono ya había contestado.</li>
 <li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendPaymentReversal</code> devuelve <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> a propósito</strong> aunque la anulación se apruebe. Con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">true</code>
   el núcleo dejaría la línea en 0 con estado <em>reversed</em>, y al cierre no habría asiento que
   conciliar. Con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> queda el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">+X</code> original y la línea <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">-X</code> de la anulación.</li>
@@ -277,9 +282,12 @@ concepto a mano con <strong>Agregar información</strong>.</p>
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendForceDone</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">OrderPaymentValidation.askBeforeValidation</code> y la plantilla
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.PaymentScreenPaymentLines</code> (se reemplazan los botones de los estados <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pending</code> y
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">retry</code>).</li>
-<li style="margin-bottom:7px;"><strong>Tests.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tests/test_pos_payment_method.py</code> tiene 33 pruebas de configuración, persistencia,
-  secuencias, anulación y mapa de impuestos. El JS del POS no tiene test automático: se valida a
-  mano en el navegador o con el simulador.</li>
+<li style="margin-bottom:7px;"><strong>Tests.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tests/test_pos_payment_method.py</code> tiene 41 pruebas de configuración, persistencia,
+  secuencias, anulación, desglose por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">write</code>, migración de la espera, neutralización y mapa de
+  impuestos. El JS
+  del POS no tiene test automático: se valida a mano en el navegador o con el simulador
+  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tools/credibanco_fake_terminal.py</code>, que devuelve exactamente lo enviado; los ecos alterados del
+  puente real se probaron en la versión 19.0.1.0.5 con un emulador del v1).</li>
 </ul></div>
 <div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;"><b>Libertario Coffee Roasters</b><ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;">Libertario Coffee Roasters</li>

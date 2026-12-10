@@ -90,6 +90,23 @@ class PosPayment(models.Model):
                 payment._credibanco_process_response(vals["credibanco_response"])
         return payments
 
+    def write(self, vals):
+        """Same materialisation when the answer reaches a payment already saved.
+
+        Odoo 17 created the payment line only after the terminal approved, so
+        the answer always arrived with the creation. In 19 the line exists
+        before the charge, and a restaurant order (or a retried line) is
+        synchronised while the line is still pending: the approval then
+        arrives as a write and, without this, the payment kept the raw answer
+        but no breakdown and no voucher number. Rows added by hand (wizard) are
+        never duplicated: only a payment without rows is materialised.
+        """
+        result = super().write(vals)
+        if vals.get("credibanco_response"):
+            for payment in self.filtered(lambda p: not p.credibanco_extra_info):
+                payment._credibanco_process_response(vals["credibanco_response"])
+        return result
+
     def _credibanco_process_response(self, raw_response):
         """Parse the stored answer into breakdown rows and mirror the approval."""
         self.ensure_one()

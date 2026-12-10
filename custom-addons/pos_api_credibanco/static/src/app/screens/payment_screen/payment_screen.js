@@ -7,6 +7,7 @@ import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { PaymentScreen } from "@point_of_sale/app/screens/payment_screen/payment_screen";
 import { ask } from "@point_of_sale/app/utils/make_awaitable_dialog";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
+import { isCredibancoVoidable } from "@pos_api_credibanco/app/screens/payment_screen/payment_lines/payment_lines";
 
 // Statuses in which the core itself sends the protocol cancellation on delete.
 const TERMINAL_BUSY_STATUSES = ["waiting", "waitingCard", "timeout", "waitingCancel"];
@@ -46,6 +47,11 @@ patch(PaymentScreen.prototype, {
 
     deletePaymentLine(uuid) {
         const line = this.paymentLines.find((line) => line.uuid === uuid);
+        if (line && isCredibancoVoidable(line)) {
+            // Odoo 17: borrar un pago Credibanco aprobado = anularlo en el
+            // datáfono (TECLA 6 -> CLAVE 3141) y registrar la línea negativa.
+            return line.payment_method_id.payment_terminal?.sendAnulation(line);
+        }
         if (line && line.credibanco_anulation_of) {
             this.dialog.add(AlertDialog, {
                 title: _t("No puede eliminar la anulación"),
@@ -111,8 +117,40 @@ patch(PaymentScreen.prototype, {
             confirmLabel: _t("Recuperar"),
             cancelLabel: _t("Más tarde"),
         });
-        if (wantsRecovery) {
-            await terminal.recoverPendingPayment(line);
+        if (wantsRecovery && (await terminal.recoverPendingPayment(line))) {
+            // What the button path does (PosPayment.pay -> handlePaymentResponse).
+            // Without it the recovered sale stayed in `retry`: the core drops
+            // non-done lines when validating, and the next press of the button
+            // started a new charge.
+            line.handlePaymentResponse(true);
+            return;
+        }
+        // A sale sent right before a reload is left `waiting`, with no request
+        // in flight any more: `retry` is the status whose button recovers it.
+        if (line.getPaymentStatus() === "waiting") {
+            line.setPaymentStatus("retry");
+        }
+    },
+
+    /**
+     * Odoo 17: un pago Credibanco aprobado nunca validaba la orden; el cajero
+     * pulsaba «Validar» (en 17 Credibanco no usaba el marco de terminales del
+     * núcleo). En 19 el núcleo valida solo si la caja tiene «Validar órdenes de
+     * forma automática» (auto_validate_terminal_payment) y el pago cubre la
+     * orden: se apaga solo durante el cobro Credibanco y se restaura al salir.
+     * Así además queda la oportunidad de anular desde la pantalla de pago.
+     */
+    async sendPaymentRequest(line) {
+        if (line?.payment_method_id?.use_payment_terminal !== "credibanco") {
+            return super.sendPaymentRequest(...arguments);
+        }
+        const config = this.pos.config;
+        const previous = config.auto_validate_terminal_payment;
+        config.auto_validate_terminal_payment = false;
+        try {
+            return await super.sendPaymentRequest(...arguments);
+        } finally {
+            config.auto_validate_terminal_payment = previous;
         }
     },
 

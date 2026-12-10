@@ -15,7 +15,13 @@ export const TRANSACTION = {
 };
 
 export const CODE_APPROVED = "00";
+// The only answer, besides the approval, that settles a sale: the terminal
+// declined it (insufficient funds, wrong PIN, cancelled by the cashier...).
+export const CODE_DECLINED = "02";
 export const CODE_NO_FINAL_ANSWER = "03";
+// The v2 bridge answers {"0":"99"} when its TEF client printed no "Response:"
+// line, exactly when the v1 bridge answers "": nothing is known about the sale.
+export const CODE_BRIDGE_UNKNOWN = "99";
 // The terminal gave up waiting (messages.ini): the sale may or may not have been
 // approved, so it is handled as a pending sale, never as a rejection.
 export const CODE_TERMINAL_TIMEOUT = "13";
@@ -70,10 +76,12 @@ export const ANSWER = {
 };
 
 // Codes that stop a payment without meaning "the customer declined".
+// Títulos y cuerpos de 02, 05, 06, 99 y el genérico: texto exacto de Odoo 17
+// (origin/main payment_screen.js, `this.msgs`), pedido por Credibanco.
 const RESPONSE_MESSAGES = {
     "02": {
         title: "Transacción rechazada.",
-        body: "Fondos insuficientes, clave inválida, tarjeta vencida o transacción cancelada por el cajero.",
+        body: "Fondos Insuficientes – Clave Inválida – Tarjeta Vencida – Transacción Cancelada por Cajero - Sin conexión a internet",
     },
     "05": {
         title: "Transacción negada.",
@@ -81,11 +89,11 @@ const RESPONSE_MESSAGES = {
     },
     "06": {
         title: "Error en la trama.",
-        body: "La estructura enviada es incorrecta, comuníquese con el área de IT.",
+        body: "La estructura enviada en la trama es incorrecta, comunicarse con el area de IT.",
     },
     "99": {
         title: "Puerto ocupado.",
-        body: "Comportamiento externo no controlado. Comuníquese con el área de IT.",
+        body: "Comportamiento externo desconocido no controlado. Comuniquese con el area de IT.",
     },
     // Infrastructure codes reported by the terminal itself, from
     // api_credibanco_dkr/resource/messages.ini. Without them a malformed packet
@@ -120,8 +128,8 @@ const RESPONSE_MESSAGES = {
 };
 
 const UNKNOWN_MESSAGE = {
-    title: "Transacción rechazada o declinada.",
-    body: "Fondos insuficientes, clave inválida, tarjeta vencida o transacción cancelada por el cajero.",
+    title: "Transacción rechazada o Declinada.",
+    body: "Fondos Insuficientes – Clave Inválida – Tarjeta Vencida – Transacción - Cancelada por Cajero.",
 };
 
 export function getResponseMessage(code) {
@@ -229,6 +237,70 @@ export function parseAnswer(raw) {
         return { code: String(code), values };
     }
     return null;
+}
+
+/**
+ * Normalised form of a reference for comparing what was sent with what the
+ * terminal echoes: whitespace trimmed, and a purely numeric value compared as
+ * a number (the bridge pads alphanumeric fields with spaces, a numeric field
+ * with zeros, and `fields.ini` declares the type per installation).
+ */
+function referenceKey(value) {
+    const text = String(value ?? "").trim();
+    if (/^\d+$/.test(text)) {
+        return text.replace(/^0+(?=\d)/, "");
+    }
+    return text.toUpperCase();
+}
+
+/**
+ * Does a terminal answer belong to the request that sent `expect`?
+ *
+ * Odoo 17 took the first message of the socket as its answer. The bridge
+ * broadcasts every answer to every open connection, so a register that shares
+ * a bridge with another one could take a stranger's answer. The rules:
+ *
+ * - a position present in the answer with a value that differs from the one
+ *   sent refuses the answer: it is another transaction's;
+ * - a position absent from the answer, or present but empty, proves nothing
+ *   (the v2 bridge does not return 53 in a sale; a declined or timed-out answer
+ *   may carry blanks), so it does not refuse it...
+ * - ...unless `requireMatch`: then at least one position must be present and
+ *   equal. The sale asks for it on approvals, so that an approval without
+ *   references (the v1 bridge's recovery and anulación answers carry no 42/53)
+ *   is never booked as this register's sale.
+ * - values are compared after `referenceKey`, so padding and leading zeros are
+ *   not a difference.
+ *
+ * The cashier (83) must never be passed here: it is a first name, not an
+ * identifier, and the terminal may return it with its accents changed or in
+ * capitals (zero-padded, with a `fields.ini` that declares it numeric).
+ * Matching on it made 19.0.1.0.4 ignore genuine answers and leave as "pending"
+ * a sale the terminal had already answered.
+ *
+ * @param {Object} expect position -> value sent
+ * @param {Object} values position -> value answered (see parseAnswer)
+ * @param {Object} [options]
+ * @param {Boolean} [options.requireMatch=false]
+ * @returns {Boolean}
+ */
+export function answerMatches(expect, values, { requireMatch = false } = {}) {
+    let matched = false;
+    for (const [position, sent] of Object.entries(expect || {})) {
+        const expected = referenceKey(sent);
+        if (!expected) {
+            continue;
+        }
+        const answered = referenceKey((values || {})[String(position)]);
+        if (!answered) {
+            continue;
+        }
+        if (answered !== expected) {
+            return false;
+        }
+        matched = true;
+    }
+    return requireMatch ? matched : true;
 }
 
 /**

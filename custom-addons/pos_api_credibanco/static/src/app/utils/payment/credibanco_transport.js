@@ -12,14 +12,24 @@
  *    every connected browser (it broadcasts), and the terminal itself only
  *    handles one transaction at a time, so serialising here keeps a response
  *    from being applied to the wrong operation.
- * 3. A response is only accepted when it carries the positions that identify the
- *    request it belongs to, when those positions exist in that kind of answer
- *    (see functionsFields.ini). It is a second line of defence on top of the
- *    serialisation; the first one is the bridge replying to its requester.
+ * 3. A response is refused when it carries a reference (42, 53 or 43) that
+ *    contradicts the request, and an approval of a sale also when it carries
+ *    none that matches (see `answerMatches`): the bridge broadcasts every answer
+ *    to every connected browser. Anything else is this request's answer, as in
+ *    Odoo 17, which took the first message of the socket. An unreadable message
+ *    ("" is what the v1 bridge broadcasts when its TEF client printed no
+ *    "Response:" line) is handed to the caller at once instead of being
+ *    silently dropped: the caller treats it as an unknown outcome (the sale
+ *    stays recoverable), so the cashier is not left waiting for the timeout.
  */
-import { parseAnswer } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
+import {
+    CODE_APPROVED,
+    answerMatches,
+    parseAnswer,
+} from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 
-const DEFAULT_TIMEOUT_MS = 100000;
+// Same as pos.payment.method.CREDIBANCO_TIMEOUT_DEFAULT, for a method without a value.
+const DEFAULT_TIMEOUT_MS = 150000;
 
 export class CredibancoTransport {
     constructor() {
@@ -35,7 +45,7 @@ export class CredibancoTransport {
      */
     send(packet, config = {}) {
         return new Promise((resolve, reject) => {
-            this.queue.push({ packet, config, resolve, reject });
+            this.queue.push({ packet, config, resolve, reject, ignored: 0, startedAt: Date.now() });
             this._pump();
         });
     }
@@ -84,11 +94,24 @@ export class CredibancoTransport {
                 this._closeSocket();
             }, timeout);
 
-            socket.onopen = () => socket.send(job.packet);
+            socket.onopen = () => {
+                // From here on the terminal may act on the request: a later failure
+                // leaves the outcome unknown (see `sent` in _settle).
+                job.sent = true;
+                socket.send(job.packet);
+            };
             socket.onmessage = (event) => {
                 if (!this._belongs(job, event.data)) {
                     // Somebody else's answer (the bridge broadcasts): ignore it
-                    // and keep waiting for ours, or time out honestly.
+                    // and keep waiting for ours, or time out honestly. Logged
+                    // without card data, so a store can tell this case apart
+                    // from a bridge that never answers.
+                    job.ignored += 1;
+                    const other = parseAnswer(event.data)?.values || {};
+                    console.warn("Credibanco: respuesta de otra transacción ignorada", {
+                        esperado: job.config.expect,
+                        recibido: { 0: other["0"], 42: other["42"], 43: other["43"], 53: other["53"] },
+                    });
                     return;
                 }
                 resolve(event.data);
@@ -105,37 +128,35 @@ export class CredibancoTransport {
     /**
      * Does this answer belong to this request?
      *
-     * `expect` maps protocol positions to the values sent. A position the answer
-     * does not carry at all (anulación and recovery answers have no 42/53) cannot
-     * be checked and does not veto the match, which is why only the operations
-     * whose answer repeats them are matched.
+     * `expect` maps protocol positions to the values sent; see `answerMatches`.
+     * With `identifyApproval` an approval must carry a matching reference. An
+     * unreadable message belongs to the request (see point 3 of the header).
      */
     _belongs(job, raw) {
-        const expect = job.config.expect;
+        const { expect, identifyApproval } = job.config;
         if (!expect || !Object.keys(expect).length) {
             return true;
         }
         const parsed = parseAnswer(raw);
         if (!parsed) {
-            return false;
+            return true;
         }
-        return Object.entries(expect).every(([position, value]) => {
-            if (value === undefined || value === null || value === "") {
-                // Nothing to compare against: the position is not in this answer.
-                return true;
-            }
-            const answer_value = parsed.values[String(position)];
-            if (answer_value === undefined) {
-                // The answer of this operation does not carry the position, so it
-                // cannot prove nor disprove the match.
-                return true;
-            }
-            return String(answer_value).trim() === String(value).trim();
+        return answerMatches(expect, parsed.values, {
+            requireMatch: Boolean(identifyApproval) && parsed.code === CODE_APPROVED,
         });
     }
 
     _settle(job, kind, value) {
         clearTimeout(job.timer);
+        if (kind === "reject" && value && typeof value === "object") {
+            // Whether the packet left the browser: a connection that never opened
+            // sent nothing (no sale to recover), a timeout after sending did.
+            value.sent = Boolean(job.sent);
+            // For the diagnosis at the store: how long it waited and whether the
+            // bridge did answer, only with other transactions' references.
+            value.ignored = job.ignored || 0;
+            value.elapsed = Date.now() - (job.startedAt || Date.now());
+        }
         if (this.inFlight === job) {
             this.inFlight = null;
         }
@@ -159,14 +180,13 @@ export class CredibancoTransport {
     }
 
     /**
-     * A POS served over https cannot open a plain ws:// socket: the browser
-     * blocks it as mixed content and the failure shows up as an opaque connection
-     * error. Following the page protocol reaches a TLS-terminated bridge and
-     * keeps the error meaning what it says. If the bridge has no TLS, the POS
-     * must be served over http on the local network.
+     * Siempre ws://, como Odoo 17 (origin/main api_credibanco.js:7). El puente v1
+     * de las tiendas no tiene TLS: con wss:// (lo que hacía la versión anterior de
+     * 19 cuando el POS se abre por https, como en Odoo.sh) ningún cobro conectaba.
+     * Que el navegador permita ws:// desde una página https depende de la
+     * configuración del equipo de la tienda, igual que en 17.
      */
     _url({ ip_host, port }) {
-        const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-        return `${protocol}//${ip_host}:${port}/ws`;
+        return `ws://${ip_host}:${port}/ws`;
     }
 }

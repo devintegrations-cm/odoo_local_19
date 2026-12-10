@@ -11,17 +11,21 @@ En el formulario del método de pago (es el mismo de *Configuración › Método
 - **Integración** = *Terminal* y luego **Integrar con** = *Credibanco*. Obligatorios. *Integrar
   con* solo aparece con la integración en *Terminal* y un diario que no sea de efectivo. Al elegir
   Credibanco aparece el bloque **Datáfono Credibanco**.
-- **Nombre de la terminal** (`pos_payment_terminal_name`). Obligatorio, sin valor por defecto. Es
-  el prefijo que lleva cada trama y debe coincidir con el nombre que el puente asocia a la IP del
-  datáfono en `tcpIp.ini` (por ejemplo `dataf001`).
-- **Host del datáfono** (`pos_ip_host`). Obligatorio, sin valor por defecto. Pese al nombre, es la
-  IP o el nombre del **equipo donde corre el puente**, tal como lo ve el navegador de la caja: el
-  navegador se conecta directo a `ws://<host>:<puerto>/ws` (o `wss://` si el POS se abre por https).
+- **Nombre de la terminal** (`pos_payment_terminal_name`). Obligatorio. Es el prefijo que lleva
+  cada trama y debe coincidir con el nombre que el puente asocia a la IP del datáfono en `tcpIp.ini`
+  (por ejemplo `dataf001`). Sin él el POS no envía nada y avisa «Falta el nombre de la terminal» (17
+  usaba `dataf001` por defecto; 19 no, porque la higiene de staging y la neutralización lo vacían a
+  propósito para que una base de pruebas no llegue a un datáfono real).
+- **Host del datáfono** (`pos_ip_host`). Obligatorio al guardar el método. Pese al nombre, es la IP
+  o el nombre del **equipo donde corre el puente**, tal como lo ve el navegador de la caja: el
+  navegador se conecta directo a `ws://<host>:<puerto>/ws` (siempre `ws://`, como en 17). Vacío en un
+  método traído de 17, el POS usa `localhost`, como 17.
 - **Puerto** (`pos_websocket_port`). Obligatorio; `8080` por defecto, que es el puerto del puente.
-- **Espera de respuesta (s)** (`credibanco_timeout`). Opcional; `100` por defecto en métodos
-  nuevos. Pasado ese tiempo sin respuesta, la venta queda pendiente de recuperar. Debe ser mayor
-  que los 90 s que espera el propio puente (`LONG_TIMEOUT` en `tef.ini`), para que el primero en
-  rendirse sea el datáfono y el cajero vea su error.
+- **Espera de respuesta (s)** (`credibanco_timeout`). Opcional; `150` por defecto (la migración a
+  19.0.1.0.5 sube a 150 los métodos con 120 o menos). Pasado ese tiempo sin respuesta, la
+  venta queda pendiente de recuperar. Debe ser mayor que lo que puede esperar el propio puente
+  (`SHORT_TIMEOUT` 30 s + `LONG_TIMEOUT` 90 s en `tef.ini`, más el arranque de su cliente TEF), para
+  que el primero en rendirse sea el datáfono y el cajero vea su error.
 - **Diario**: uno de banco. Un método de efectivo no puede ser terminal Credibanco.
 - **Punto de venta**: agregar el método a los puntos de venta que lo usan.
 

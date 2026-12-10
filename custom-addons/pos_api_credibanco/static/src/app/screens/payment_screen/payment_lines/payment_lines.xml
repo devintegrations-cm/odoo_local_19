@@ -16,5 +16,17 @@
                 <t t-esc="this.getSendButtonLabel(line)"/>
             </div>
         </xpath>
+        <!-- Odoo 17: la X de una línea Credibanco aprobada envía la anulación
+             (PaymentScreen.deletePaymentLine). El núcleo de 19 no muestra la X en
+             las líneas `done`. -->
+        <xpath expr="//t[@t-elif=&quot;line.payment_status and ['waitingCard', 'waitingCapture'].includes(line.payment_status)&quot;]" position="after">
+            <t t-elif="this.isCredibancoVoidable(line)">
+                <button class="delete-button btn btn-link mx-2 px-3"
+                    t-on-click="() => this.props.deleteLine(line.uuid)"
+                    aria-label="Anular" title="Anular">
+                    <i class="oi oi-close text-danger" />
+                </button>
+            </t>
+        </xpath>
     </t>
 </templates>

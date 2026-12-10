@@ -35,14 +35,22 @@ class PosPaymentMethod(models.Model):
     # manual field was a migration deviation from that serialisation, so it was
     # removed; the number the terminal really received is still stored per payment
     # in pos.payment.credibanco_cash_register so anulación and recovery echo it.
+    # Odoo 17 waited for the terminal without any limit. The bridge itself can
+    # take SHORT_TIMEOUT (30 s, the device's first message) plus LONG_TIMEOUT
+    # (90 s, the customer at the device) plus starting its TEF client: with the
+    # former 100 s the POS could give up on a sale the terminal was still
+    # processing and leave it "pending" while the customer was being charged.
+    CREDIBANCO_TIMEOUT_DEFAULT = 150
+
     credibanco_timeout = fields.Integer(
         string="Terminal Timeout (s)",
-        default=100,
+        default=CREDIBANCO_TIMEOUT_DEFAULT,
         help="Seconds to wait for the terminal's answer. It must outlive the "
-             "terminal bridge's own long timeout (tef.ini: LONG_TIMEOUT = 90 s), "
-             "so the first one to give up is the device and the cashier sees its "
-             "error instead of a browser-side one. Without a bound at all, a "
-             "silent terminal would freeze the register.",
+             "terminal bridge's own timeouts (tef.ini: SHORT_TIMEOUT = 30 s for "
+             "the device's first message plus LONG_TIMEOUT = 90 s for the "
+             "customer), so the first one to give up is the device and the "
+             "cashier sees its error instead of a browser-side one. Without a "
+             "bound at all, a silent terminal would freeze the register.",
     )
 
     # Transaction numbers are drawn from a sequence per Credibanco payment

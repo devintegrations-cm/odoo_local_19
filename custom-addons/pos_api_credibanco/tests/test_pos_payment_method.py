@@ -215,6 +215,49 @@ class TestPosApiCredibanco(TransactionCase):
 
         self.assertFalse(payment.credibanco_extra_info)
 
+    def test_answer_arriving_on_a_saved_payment_is_materialized(self):
+        """Restaurant order or retried line: the line was synchronised while
+        pending, so the approval arrives as a write. Odoo 17 created the line
+        only after the approval and always had the breakdown."""
+        payment = self._payment(amount=27000.0, credibanco_pending_sale="{}")
+        self.assertFalse(payment.credibanco_extra_info)
+
+        payment.write({
+            "credibanco_pending_sale": False,
+            "credibanco_response": json.dumps(self._answer()),
+        })
+
+        values = {
+            row.credibancoField: row.credibancoValue
+            for row in payment.credibanco_extra_info
+        }
+        self.assertEqual(values.get("Código de autorización"), "A12345")
+        self.assertEqual(payment.credibanco_approval_number, "A12345")
+        self.assertEqual(payment.transaction_id, "TX999")
+        if "voucher_num" in payment._fields:
+            self.assertEqual(payment.voucher_num, "A12345")
+
+    def test_a_second_answer_does_not_duplicate_the_breakdown(self):
+        payment = self._payment(credibanco_response=json.dumps(self._answer()))
+        rows = len(payment.credibanco_extra_info)
+
+        payment.write({"credibanco_response": json.dumps(self._answer(**{"1": "B99999"}))})
+
+        self.assertEqual(len(payment.credibanco_extra_info), rows)
+        self.assertEqual(payment.credibanco_approval_number, "A12345")
+
+    def test_manual_rows_are_not_overwritten_by_a_late_answer(self):
+        payment = self._payment()
+        self.env["credibanco.extra.info.wizard"].create({
+            "payment_order_id": payment.id,
+            "credibancoExtraField": "Código de autorización",
+            "credibancoExtraValue": "M777",
+        }).action_confirm()
+
+        payment.write({"credibanco_response": json.dumps(self._answer())})
+
+        self.assertEqual(payment.credibanco_extra_info.mapped("credibancoValue"), ["M777"])
+
     # ------------------------------------------------------------------
     # Manual completion ("Agregar información")
     # ------------------------------------------------------------------
@@ -326,8 +369,67 @@ class TestPosApiCredibanco(TransactionCase):
             self.payment_method.with_user(office_user).reserve_credibanco_transaction_numbers(3)
 
     def test_timeout_outlives_the_bridge_own_limit(self):
-        """tef.ini LONG_TIMEOUT is 90 s: the POS must not give up first."""
-        self.assertGreater(self.payment_method.credibanco_timeout, 90)
+        """tef.ini: SHORT_TIMEOUT 30 s (device's first message) + LONG_TIMEOUT
+        90 s (customer). The POS must not give up first: with 100 s it left as
+        "pending" a sale the terminal was still processing."""
+        self.assertGreater(self.payment_method.credibanco_timeout, 30 + 90)
+
+    def test_migration_raises_timeouts_shorter_than_the_bridge(self):
+        import importlib.util
+
+        from odoo.tools.misc import file_path
+
+        spec = importlib.util.spec_from_file_location(
+            "credibanco_post_migration_19_0_1_0_5",
+            file_path("pos_api_credibanco/migrations/19.0.1.0.5/post-migration.py"),
+        )
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        old_default = self.payment_method
+        too_short = self.env["pos.payment.method"].create(
+            self._method_vals(name="Credibanco Corto")
+        )
+        longer = self.env["pos.payment.method"].create(
+            self._method_vals(name="Credibanco Largo")
+        )
+        not_credibanco = self.env["pos.payment.method"].create({
+            "name": "Banco sin terminal",
+            "journal_id": self.bank_journal.id,
+        })
+        for method, seconds in (
+            (old_default, 100),
+            (too_short, 75),
+            (longer, 200),
+            (not_credibanco, 100),
+        ):
+            self.env.cr.execute(
+                "UPDATE pos_payment_method SET credibanco_timeout = %s WHERE id = %s",
+                (seconds, method.id),
+            )
+
+        migration.migrate(self.env.cr, "19.0.1.0.4")
+        methods = old_default | too_short | longer | not_credibanco
+        methods.invalidate_recordset(["credibanco_timeout"])
+
+        self.assertEqual(old_default.credibanco_timeout, 150)
+        self.assertEqual(too_short.credibanco_timeout, 150, "shorter than the bridge: raised")
+        self.assertEqual(longer.credibanco_timeout, 200, "a longer value set on purpose is kept")
+        self.assertEqual(not_credibanco.credibanco_timeout, 100, "only Credibanco terminals")
+
+    def test_neutralized_database_can_not_reach_a_terminal(self):
+        """Odoo.sh staging and `odoo-bin neutralize` run data/neutralize.sql: no
+        terminal name (the POS then sends nothing) and a host that never resolves."""
+        from odoo.modules.neutralize import get_neutralization_queries
+
+        queries = list(get_neutralization_queries(["pos_api_credibanco"]))
+        self.assertTrue(queries, "the module must ship data/neutralize.sql")
+        for query in queries:
+            self.env.cr.execute(query)
+        self.payment_method.invalidate_recordset(["pos_payment_terminal_name", "pos_ip_host"])
+
+        self.assertFalse(self.payment_method.pos_payment_terminal_name)
+        self.assertEqual(self.payment_method.pos_ip_host, "neutralizado.invalid")
 
     # ------------------------------------------------------------------
     # What the payment keeps about the message it sent

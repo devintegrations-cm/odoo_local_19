@@ -9,6 +9,8 @@ import { CredibancoTransport } from "@pos_api_credibanco/app/utils/payment/credi
 import {
     ANSWER,
     CODE_APPROVED,
+    CODE_BRIDGE_UNKNOWN,
+    CODE_DECLINED,
     CODE_NO_FINAL_ANSWER,
     CODE_TERMINAL_TIMEOUT,
     TRANSACTION,
@@ -17,21 +19,78 @@ import {
     cashRegisterRepresentation,
     getChargedAmount,
     getResponseMessage,
-    operatorRepresentation,
     parseAnswer,
-    OPERATOR_DIGITS,
     protocolAmount,
     protocolField,
     taxBreakdown,
 } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 import { TextListPopup } from "@pos_api_credibanco/app/components/popups/text_list_popup/text_list_popup";
+import { SelectionPopup } from "@point_of_sale/app/components/popups/selection_popup/selection_popup";
+import { TextInputPopup } from "@point_of_sale/app/components/popups/text_input_popup/text_input_popup";
 
 // Batch size and timeout are protocol/infra decisions, documented in the
 // README: the bridge itself gives up at 90 s (tef.ini), so waiting longer than
 // that only hides the real error.
-const TRANSACTION_NUMBER_BATCH = 25;
-
 const MAX_RECOVERY_ATTEMPTS = 3;
+
+/**
+ * Textos de Odoo 17 (origin/main payment_screen.js), pedidos por Credibanco: se
+ * conservan tal cual, incluida la ortografía, porque son los que conocen las
+ * tiendas y los que vio Credibanco.
+ */
+const MSG17 = {
+    approved: ["Transacción aprobada.", "Transacción realizada exitosamente."],
+    recovered: ["Transacción recuperada.", "Transacción realizada exitosamente."],
+    cancelled: ["Cancelada.", "Se cancelo la transacción del pago."],
+    connection: ["Error en la petición al datafono.", "Revisar la conexión con el WebSocket."],
+    noFinalAnswer: [
+        "Transacción sin respuesta final de Datafono.",
+        "Click al boton de recuperar y en el datafono seguir la siguiente secuencia: TECLA 3 -> TECLA 9.",
+    ],
+    stillPending: ["La recuperación sigue pendiente.", "Intente de nuevo."],
+    totalValue: ["Error con el valor total.", "El monto a pagar no puede ser igual o menor a 0."],
+    partialValue: [
+        "Error parametrizando los datos de pago.",
+        "El monto parcial debe ser mayor a 0 y menor al monto total.",
+    ],
+    digits: [
+        "Error con la cantidad de digitos de los valores en la orden.",
+        "Por favor, contacte con el area de IT.",
+    ],
+    inconsistent: [
+        "Error con los valores de la orden.",
+        "Los impuestos y/o propina no pueden presentan igualdad o superioridad en el valor total de la compra.",
+    ],
+    waitSale: "Oprima el boton verde en el datafono y siga las instrucciones para completar el pago.",
+    waitAnulation: "Por favor siga la siguiente secuencia en el dafatono TECLA 6 -> CLAVE 3141",
+};
+
+/**
+ * Host y puerto por defecto de Odoo 17 (origin/main payment_screen.js,
+ * generatePaymentWithTerminal y deletePaymentLine: `pos_ip_host || "localhost"`,
+ * `pos_websocket_port || "8080"`) para los métodos traídos de 17 con esos
+ * campos vacíos; sin ellos el navegador intentaba `ws://false:...`.
+ *
+ * El nombre de la terminal NO tiene valor por defecto, aunque 17 usaba
+ * "dataf001": la higiene de staging y la neutralización (`data/neutralize.sql`)
+ * lo vacían justamente para que una base de pruebas no llegue a un datáfono
+ * real. Un nombre vacío se rechaza con un aviso antes de enviar nada.
+ */
+const DEFAULTS17 = { host: "localhost", port: "8080" };
+
+// Resultado desconocido de una venta ya enviada: lo único seguro es recuperarla.
+const RECOVER_HINT =
+    "La venta pudo quedar aprobada en el datáfono: use «Recuperar venta» antes de " +
+    "cobrar de nuevo, para no cobrar dos veces.";
+
+function isJson(raw) {
+    try {
+        JSON.parse(raw);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
 /**
  * Credibanco terminal, built on Odoo 19's payment-terminal framework.
@@ -61,7 +120,6 @@ export class PaymentCredibanco extends PaymentInterface {
     setup(pos, paymentMethod) {
         super.setup(...arguments);
         this.api = new CredibancoTransport();
-        this.transactionNumbers = [];
         // The core's "Reverse Payment" button is the trigger, but the reversal
         // itself is done the Odoo 17 way: send the protocol anulación and
         // register a compensating negative payment line on the order. The core
@@ -96,6 +154,20 @@ export class PaymentCredibanco extends PaymentInterface {
             return this.recoverPendingPayment(line);
         }
 
+        // Before asking the cashier for anything: without a terminal name the
+        // bridge can not route the packet (see DEFAULTS17).
+        const problem = this._configProblem();
+        if (problem) {
+            this._alert(problem.title, problem.body);
+            return false;
+        }
+
+        // Odoo 17: «Tipo de pago» (Pago Total / Pago Parcial) antes de calcular
+        // los valores. Fija el monto de la línea.
+        if (!(await this._chooseAmount(line))) {
+            return false;
+        }
+
         let prepared;
         try {
             prepared = await this._prepareFields(line);
@@ -122,6 +194,7 @@ export class PaymentCredibanco extends PaymentInterface {
 
         const confirmed = await this._confirmAmounts(prepared.fields);
         if (!confirmed) {
+            this._alert(_t(MSG17.cancelled[0]), _t(MSG17.cancelled[1]));
             return false;
         }
 
@@ -175,7 +248,19 @@ export class PaymentCredibanco extends PaymentInterface {
      * to "fix" back to `true`.
      */
     async sendPaymentReversal(uuid) {
-        const line = this._getLine(uuid);
+        await this.sendAnulation(this._getLine(uuid));
+        return false;
+    }
+
+    /**
+     * Anulación de un pago aprobado (botón X de la línea, como en Odoo 17, o
+     * «Reverse» del núcleo). Flujo de 17: aviso «TECLA 6 -> CLAVE 3141» con la
+     * pantalla bloqueada, trama 02 y, si se aprueba, la línea negativa y el
+     * diálogo «Transacción aprobada.». Con 03 se recupera, igual que una venta.
+     *
+     * @returns {Promise<Boolean>} true si la anulación quedó aprobada.
+     */
+    async sendAnulation(line) {
         const positions = line && this._sentPositions(line);
         if (!positions) {
             this._alert(
@@ -188,21 +273,49 @@ export class PaymentCredibanco extends PaymentInterface {
             );
             return false;
         }
-        // The anulación of an approved payment can be matched: the terminal
-        // returns its own reference (43) in the answer, and we stored it.
-        const reversed = await this._send(TRANSACTION.CANCEL, positions, {
-            [ANSWER.REFERENCE]: positions[ANSWER.REFERENCE],
-        });
-        if (reversed?.code !== CODE_APPROVED) {
+        const order = line.pos_order_id;
+        if (order?.payment_ids?.some((p) => p.credibanco_anulation_of === line.uuid)) {
             this._alert(
-                _t("La anulación no fue aprobada"),
-                reversed
-                    ? reversed.body || reversed.message || _t("El datáfono no respondió.")
-                    : _t("El datáfono no respondió.")
+                _t("Venta ya anulada"),
+                _t("Este pago ya tiene registrada su anulación en el datáfono.")
             );
             return false;
         }
-        this._addAnulationLine(line, reversed.values);
+        // The anulación of an approved payment can be matched: the terminal
+        // returns its own reference (43) in the answer, and we stored it.
+        const reversed = await this._withWaiting(_t(MSG17.waitAnulation), () =>
+            this._send(TRANSACTION.CANCEL, positions, {
+                [ANSWER.REFERENCE]: positions[ANSWER.REFERENCE],
+            })
+        );
+        if (reversed?.code === CODE_APPROVED) {
+            this._addAnulationLine(line, reversed.values);
+            await this._alertAndWait(_t(MSG17.approved[0]), _t(MSG17.approved[1]));
+            return true;
+        }
+        if (reversed?.notSent) {
+            this._alert(reversed.title, reversed.body);
+            return false;
+        }
+        // 03, or an anulación that left the browser without a definitive answer
+        // (timeout, unreadable answer, 99): the terminal may have reversed the
+        // money, so it is recovered like a sale instead of being forgotten.
+        if (
+            reversed?.code === CODE_NO_FINAL_ANSWER ||
+            reversed?.unknownOutcome ||
+            (!reversed && this._lastSendFailure?.sent)
+        ) {
+            return this._runRecover(line, positions, {
+                pendingMarker: false,
+                waitMessage: _t(MSG17.waitAnulation),
+                onApproved: (values) => this._addAnulationLine(line, values),
+            });
+        }
+        if (!reversed) {
+            this._alert(_t(MSG17.connection[0]), _t(MSG17.connection[1]));
+            return false;
+        }
+        this._alert(reversed.title, reversed.body);
         return false;
     }
 
@@ -232,6 +345,8 @@ export class PaymentCredibanco extends PaymentInterface {
         anulation.credibanco_number_transaction = originalLine.credibanco_number_transaction;
         anulation.credibanco_operator = originalLine.credibanco_operator;
         anulation.credibanco_anulation_of = originalLine.uuid;
+        // Ya anulada: sin «Reverse» del núcleo (la X tampoco se ofrece).
+        originalLine.can_be_reversed = false;
         if (answerValues) {
             anulation.credibanco_response = JSON.stringify(answerValues);
         }
@@ -240,6 +355,8 @@ export class PaymentCredibanco extends PaymentInterface {
             ? `Anul. de ${approval}`
             : _t("Anulación");
         anulation.setReceiptInfo(`\n${_t("Anulación de una venta Credibanco")}\n`);
+        // Odoo 17: voucher = posición 1 de la respuesta de la anulación.
+        this._setVoucher(anulation, answerValues?.[ANSWER.AUTHORIZATION_CODE]);
         return anulation;
     }
 
@@ -266,46 +383,67 @@ export class PaymentCredibanco extends PaymentInterface {
     // ------------------------------------------------------------------
 
     async _runSale(line, fields, references) {
-        // The answer of a sale carries 42 and 53 back (functionsFields.ini:
-        // OUTPUT_FIELDS_01), so the response can be matched to this request.
-        const result = await this._send(TRANSACTION.SALE, fields, this._positions(references, fields));
+        // The sale is marked pending *before* the packet can leave, and the mark
+        // only goes away with a definitive answer (approved, or refused by the
+        // terminal) or when nothing was sent. From then on the outcome is unknown
+        // until the terminal says otherwise: a reload during the wait, a timeout,
+        // an unreadable answer or a 99 must leave the sale recoverable, never let
+        // the next press of the button start a second charge.
+        const positions = this._positions(references, fields);
+        line.credibanco_pending_sale = JSON.stringify(positions);
 
-        if (!result) {
-            // Unknown outcome: keep the exact sale recoverable instead of letting
-            // the cashier retry blind and charge twice.
-            line.credibanco_pending_sale = JSON.stringify(this._positions(references, fields));
-            this._alert(
-                _t("Sin respuesta del datáfono"),
-                _t(
-                    "La venta puede haber quedado aprobada en el terminal. Use " +
-                        "«Recuperar» antes de intentar de nuevo, para no cobrar " +
-                        "dos veces."
-                )
-            );
+        // The answer of a sale carries 42 (and, with the v1 bridge, 53) back
+        // (functionsFields.ini: OUTPUT_FIELDS_01), so the response can be matched
+        // to this request, and an approval must match (see `_matchPositions`).
+        const result = await this._withWaiting(_t(MSG17.waitSale), () =>
+            this._send(TRANSACTION.SALE, fields, this._matchPositions(references), {
+                identifyApproval: true,
+            })
+        );
+
+        if (result?.notSent || (!result && !this._lastSendFailure?.sent)) {
+            // Nothing reached the terminal: no sale to recover.
+            line.credibanco_pending_sale = "";
+            if (result) {
+                this._alert(result.title, result.body);
+            } else {
+                // The socket never opened (Odoo 17 message).
+                this._alert(_t(MSG17.connection[0]), _t(MSG17.connection[1]));
+            }
+            return false;
+        }
+
+        if (!result || result.unknownOutcome) {
+            // Sent, but no definitive answer: keep the exact sale recoverable
+            // instead of letting the cashier retry blind and charge twice.
+            const title = result ? result.title : _t(MSG17.connection[0]);
+            const body = result ? result.body : _t(MSG17.connection[1]);
+            this._alert(title, `${body}\n\n${_t(RECOVER_HINT)}`);
             return false;
         }
 
         if (result.code === CODE_APPROVED) {
             line.credibanco_pending_sale = "";
             this._applyApprovedSale(line, result.values);
+            await this._alertAndWait(_t(MSG17.approved[0]), _t(MSG17.approved[1]));
             return true;
         }
 
         if (result.code === CODE_NO_FINAL_ANSWER) {
-            line.credibanco_pending_sale = JSON.stringify(this._positions(references, fields));
-            return this._runRecover(line, this._positions(references, fields));
+            return this._runRecover(line, positions);
         }
 
         if (result.code === CODE_TERMINAL_TIMEOUT) {
             // "13": the terminal itself gave up waiting, so the outcome of the sale
-            // is unknown. Keep the marker, exactly like a missing answer: the next
-            // press of the same button recovers instead of charging again, and the
-            // order can not be validated while it is pending.
-            line.credibanco_pending_sale = JSON.stringify(this._positions(references, fields));
+            // is unknown. The mark stays: the next press of the same button
+            // recovers instead of charging again, and the order can not be
+            // validated while it is pending.
             this._alert(result.title, result.body);
             return false;
         }
 
+        // A refusal of the terminal or of its bridge (02, 05, 06, 09-12, or an
+        // unmapped code shown as a decline, as in 17): the sale did not happen.
         line.credibanco_pending_sale = "";
         this._alert(result.title, result.body);
         return false;
@@ -327,17 +465,37 @@ export class PaymentCredibanco extends PaymentInterface {
         if (approval) {
             line.setReceiptInfo(`\n${_t("Aprob.")}: ${approval}\n`);
         }
+        // Odoo 17: `lastPaymentLine.voucher = respuesta[1]` (pos_voucher_num lo
+        // muestra como número de autorización en la línea).
+        this._setVoucher(line, approval);
     }
 
-    async _runRecover(line, positions) {
+    _setVoucher(line, value) {
+        if (value && this.pos.models["pos.payment"].fields?.voucher_num) {
+            line.voucher_num = String(value);
+        }
+    }
+
+    /**
+     * Recuperación (código 03 o venta sin respuesta). Textos de Odoo 17; la
+     * mecánica es la de 19 (decisión del usuario, 2026-11-23): «Más tarde» y
+     * hasta MAX_RECOVERY_ATTEMPTS intentos.
+     *
+     * @param {Object} options
+     *   pendingMarker: la línea guarda la venta pendiente (venta: sí; anulación: no)
+     *   waitMessage:   aviso mientras se espera al datáfono
+     *   onApproved:    qué hacer con la respuesta 00 (por defecto, aplicar la venta)
+     */
+    async _runRecover(line, positions, options = {}) {
+        const {
+            pendingMarker = true,
+            waitMessage = _t(MSG17.waitSale),
+            onApproved = (values) => this._applyApprovedSale(line, values),
+        } = options;
         for (let attempt = 0; attempt < MAX_RECOVERY_ATTEMPTS; attempt++) {
             const wantsRecovery = await ask(this.pos.dialog, {
-                title: _t("Transacción sin respuesta final"),
-                body: _t(
-                    "El datáfono no devolvió una respuesta final.\n\n" +
-                        "Recupere la transacción para conocer su estado real: en el " +
-                        "terminal, TECLA 3 y luego TECLA 9."
-                ),
+                title: _t(MSG17.noFinalAnswer[0]),
+                body: _t(MSG17.noFinalAnswer[1]),
                 confirmLabel: _t("Recuperar"),
                 cancelLabel: _t("Más tarde"),
             });
@@ -346,20 +504,44 @@ export class PaymentCredibanco extends PaymentInterface {
             }
             // OUTPUT_FIELDS_00 returns neither 42 nor 53, so a recovery answer
             // cannot be matched by the request; it is accepted as-is.
-            const recovered = await this._send(TRANSACTION.RECOVER, positions);
+            const recovered = await this._withWaiting(waitMessage, () =>
+                this._send(TRANSACTION.RECOVER, positions)
+            );
             if (recovered?.code === CODE_APPROVED) {
-                line.credibanco_pending_sale = "";
-                this._applyApprovedSale(line, recovered.values);
+                if (pendingMarker) {
+                    line.credibanco_pending_sale = "";
+                }
+                onApproved(recovered.values);
+                await this._alertAndWait(_t(MSG17.recovered[0]), _t(MSG17.recovered[1]));
                 return true;
             }
-            if (
-                recovered &&
-                recovered.code !== CODE_NO_FINAL_ANSWER &&
-                recovered.code !== CODE_TERMINAL_TIMEOUT
-            ) {
-                line.credibanco_pending_sale = "";
+            if (recovered?.code === CODE_DECLINED) {
+                // The terminal says the transaction was declined: settled.
+                if (pendingMarker) {
+                    line.credibanco_pending_sale = "";
+                }
                 this._alert(recovered.title, recovered.body);
                 return false;
+            }
+            if (recovered?.notSent) {
+                this._alert(recovered.title, recovered.body);
+                return false;
+            }
+            // Anything else says nothing about the transaction: no answer, an
+            // unreadable one, "still pending" (03, 13) or an error of the bridge
+            // or the device (05, 06, 09-12, 99, unmapped). Odoo 17 kept asking
+            // until the terminal approved; here the attempt counts and the sale
+            // stays recoverable (releasing it would let the next press charge
+            // the customer again).
+            if (!recovered) {
+                await this._alertAndWait(_t(MSG17.connection[0]), _t(MSG17.connection[1]));
+            } else if (
+                recovered.code === CODE_NO_FINAL_ANSWER ||
+                recovered.code === CODE_TERMINAL_TIMEOUT
+            ) {
+                await this._alertAndWait(_t(MSG17.stillPending[0]), _t(MSG17.stillPending[1]));
+            } else {
+                await this._alertAndWait(recovered.title, recovered.body);
             }
         }
         this._alert(
@@ -377,39 +559,83 @@ export class PaymentCredibanco extends PaymentInterface {
     // ------------------------------------------------------------------
 
     /**
-     * @param {Object} expect  positions the answer must carry with exactly these
-     * values for it to belong to *this* request. The bridge broadcasts every
+     * @param {Object} expect  positions -> values sent that identify *this*
+     * request in its answer (see `answerMatches`). The bridge broadcasts every
      * answer to all connected browsers, so a second register on the same bridge
-     * can otherwise apply a stranger's approval as its own. Only operations whose
+     * could otherwise apply a stranger's answer as its own. Only operations whose
      * answer really returns the identifying positions are matched.
+     * @param {Object} [options]
+     * @param {Boolean} [options.identifyApproval] an approval must carry a
+     * matching reference, not just lack a contradicting one.
+     * @returns {Promise<Object|null>} the parsed answer with the message to show;
+     *   `notSent` when the configuration did not allow sending anything;
+     *   `unknownOutcome` when the packet left but the answer says nothing about
+     *   the transaction (unreadable, or 99); null when the request failed
+     *   (`_lastSendFailure.sent` tells whether the packet left).
      */
-    async _send(type, fields, expect = null) {
-        const config = this.paymentMethod;
-        const packet = buildPacket(type, fields, config.pos_payment_terminal_name);
+    async _send(type, fields, expect = null, { identifyApproval = false } = {}) {
+        this._lastSendFailure = null;
+        const problem = this._configProblem();
+        if (problem) {
+            return { code: "", notSent: true, ...problem };
+        }
+        const config = this._terminalConfig();
+        const packet = buildPacket(type, fields, config.name);
         if (!packet) {
             return null;
         }
         let raw;
         try {
             raw = await this.api.send(packet, {
-                ip_host: config.pos_ip_host,
-                port: config.pos_websocket_port,
-                timeout: config.credibanco_timeout,
+                ip_host: config.host,
+                port: config.port,
+                timeout: config.timeout,
                 expect,
+                identifyApproval,
             });
         } catch (error) {
+            this._lastSendFailure = { sent: Boolean(error?.sent) };
+            // Diagnosis at the store (browser console), without card data.
+            console.warn("Credibanco: el datáfono no respondió a esta transacción", {
+                terminal: config.name,
+                puente: `${config.host}:${config.port}`,
+                motivo: error?.message,
+                tramaEnviada: Boolean(error?.sent),
+                segundos: Math.round((error?.elapsed || 0) / 1000),
+                respuestasDeOtraTransaccion: error?.ignored || 0,
+            });
             return null;
         }
         const parsed = parseAnswer(raw);
         if (!parsed) {
-            return {
-                code: "06",
-                title: _t("Error en la trama"),
-                body: _t("Los datos de la respuesta son diferentes a los esperados."),
-            };
+            console.warn("Credibanco: respuesta ilegible del puente", {
+                terminal: config.name,
+                respuesta: String(raw ?? "").slice(0, 120),
+            });
+            // Texts of Odoo 17 (origin/main payment_screen.js,
+            // processPayWithTerminal): JSON.parse failing (the v1 bridge answers
+            // "" when its TEF client printed no "Response:" line) ended in the
+            // connection message, a readable answer without a code in "Error en
+            // la trama.". Neither tells what happened to the transaction.
+            return isJson(raw)
+                ? {
+                      code: "",
+                      unknownOutcome: true,
+                      title: _t("Error en la trama."),
+                      body: _t("Los datos de la respuesta son diferentes a los esperados."),
+                  }
+                : {
+                      code: "",
+                      unknownOutcome: true,
+                      title: _t(MSG17.connection[0]),
+                      body: _t(MSG17.connection[1]),
+                  };
         }
         if (parsed.code === CODE_APPROVED || parsed.code === CODE_NO_FINAL_ANSWER) {
             return parsed;
+        }
+        if (parsed.code === CODE_BRIDGE_UNKNOWN) {
+            return { ...parsed, ...getResponseMessage(parsed.code), unknownOutcome: true };
         }
         return { ...parsed, ...getResponseMessage(parsed.code) };
     }
@@ -422,11 +648,7 @@ export class PaymentCredibanco extends PaymentInterface {
         const order = line.pos_order_id;
         const amount = line.getAmount();
         if (!amount || amount <= 0) {
-            return {
-                ok: false,
-                title: _t("Valor incorrecto"),
-                body: _t("El monto a pagar debe ser mayor que 0."),
-            };
+            return { ok: false, title: _t(MSG17.totalValue[0]), body: _t(MSG17.totalValue[1]) };
         }
 
         const references = await this._buildReferences(line, order, amount);
@@ -465,34 +687,20 @@ export class PaymentCredibanco extends PaymentInterface {
 
         const overflow = Object.values(fields).filter((field) => field.overflow);
         if (overflow.length) {
-            return {
-                ok: false,
-                title: _t("El pedido no cabe en la trama del datáfono"),
-                body: _t(
-                    "Uno o más valores superan los dígitos admitidos por el " +
-                        "datáfono y no se envían recortados para no mezclar " +
-                        "transacciones:\n\n%(details)s\n\nContacte a IT.",
-                    {
-                        details: overflow
-                            .map(
-                                (field) =>
-                                    `  • ${field.label}: ${field.value} (${field.value.length}/${field.digits})`
-                            )
-                            .join("\n"),
-                    }
-                ),
-            };
+            // Odoo 17: mensaje genérico al cajero, detalle en la consola.
+            console.error(
+                "Credibanco: error en la cantidad de dígitos:",
+                overflow.map((field) => `${field.label}: ${field.value} (${field.value.length}/${field.digits})`)
+            );
+            return { ok: false, title: _t(MSG17.digits[0]), body: _t(MSG17.digits[1]) };
         }
 
         const charged = total + tip;
         if (taxes.vat >= charged || taxes.iac >= charged || tip >= charged) {
             return {
                 ok: false,
-                title: _t("Valores inconsistentes"),
-                body: _t(
-                    "Los impuestos y/o la propina no pueden igualar o superar el " +
-                        "valor total del cobro."
-                ),
+                title: _t(MSG17.inconsistent[0]),
+                body: _t(MSG17.inconsistent[1]),
             };
         }
 
@@ -530,12 +738,15 @@ export class PaymentCredibanco extends PaymentInterface {
      * a composition that does not fit is refused instead of silently truncated
      * or reported as a bare "IT" popup, because a shortened cash register could
      * be echoed back against somebody else's sale.
-     * 53 comes from a block of numbers reserved on the server, so it is unique
-     * per register without the POS composing identifiers that read in more than
-     * one way.
-     * 83 is the cashier's first name, the representation the Odoo 17 integration
-     * has always reported to the acquirer, limited to the 12 characters the
-     * protocol allows. The employee keeps its full name in Odoo.
+     * 53 is composed exactly as Odoo 17 did (origin/main payment_screen.js,
+     * getValueToPay): session id + order number + position of this payment line
+     * (1-based), with no separator (decisión del usuario, 2026-11-23). In 19 the
+     * order only gets its server `sequence_number` when it is synced, so the
+     * browser-side order number is the device counter of `pos_reference` (the
+     * last part, without the zero padding), cut to the digits that fit (see
+     * `_orderNumber`: 17's number restarted every session, 19's never does).
+     * 83 is the cashier's first name, as in Odoo 17; longer than the 12
+     * characters of the protocol is an error (17), not a silent truncation.
      */
     async _buildReferences(line, order, amount) {
         const failed = (title, body) => ({ ok: false, title, body });
@@ -558,40 +769,19 @@ export class PaymentCredibanco extends PaymentInterface {
             );
         }
         const composedRegister = cashRegisterRepresentation(sessionId, cashier.id);
-        if (composedRegister.overflow) {
-            return failed(
-                _t("El número de caja excede el protocolo"),
-                _t(
-                    "La sesión %(session)s y el cajero %(cashier)s generan un " +
-                        "número de caja (%(value)s) de %(length)s caracteres, y el " +
-                        "datáfono acepta como máximo %(max)s. No se envía " +
-                        "recortado para no mezclar transacciones. Avise a IT.",
-                    {
-                        session: sessionId,
-                        cashier: cashier.id,
-                        value: composedRegister.value,
-                        length: composedRegister.value.length,
-                        max: composedRegister.digits,
-                    }
-                )
-            );
-        }
-        const numberTransaction = await this._nextTransactionNumber();
-        if (!numberTransaction) {
-            return failed(
-                _t("Sin números de transacción disponibles"),
-                _t(
-                    "Este terminal agotó los números de transacción reservados y no " +
-                        "hay conexión con el servidor para conseguir más. Espere a " +
-                        "recuperar la conexión: cobrar con un número repetido puede " +
-                        "anular la venta equivocada más adelante."
-                )
-            );
-        }
-        const operator = operatorRepresentation(cashier.name, FIELD_LIMITS.operator);
+        const lineNumber = String(
+            (order.payment_ids || []).indexOf(line) + 1 || order.payment_ids.length + 1
+        );
+        const orderNumber = this._orderNumber(
+            order,
+            FIELD_LIMITS.numberTransaction - String(sessionId).length - lineNumber.length
+        );
+        const operator = String(cashier.name || "").trim().split(/\s+/)[0] || "";
         return {
             ok: true,
             charge: amount,
+            // The overflow of any of these three is reported with the Odoo 17
+            // digits message by _prepareFields: never sent truncated.
             cashRegister: protocolField(
                 _t("número de caja (42)"),
                 composedRegister.value,
@@ -599,57 +789,46 @@ export class PaymentCredibanco extends PaymentInterface {
             ),
             numberTransaction: protocolField(
                 _t("número de transacción (53)"),
-                numberTransaction,
+                `${sessionId}${orderNumber}${lineNumber}`,
                 FIELD_LIMITS.numberTransaction
             ),
-            // Already limited by operatorRepresentation(): it cannot overflow.
-            operator: protocolField(_t("cajero (83)"), operator.value, FIELD_LIMITS.operator),
-            operatorTruncated: operator.truncated,
-            operatorFull: operator.full,
+            operator: protocolField(_t("cajero (83)"), operator, FIELD_LIMITS.operator),
         };
     }
 
     /**
-     * Next transaction number, refilling the reserved block from the server.
+     * Number of the order for position 53, as Odoo 17's local
+     * `sequence_number`: the device counter of `pos_reference`
+     * ("261-1-000003" -> "3"); the server `sequence_number` if there is no
+     * reference.
      *
-     * @returns {Promise<String|null>} null when the block is empty and the server
-     * is unreachable; the caller must refuse instead of reusing a number, because
-     * the terminal looks a sale up by (42, 53).
+     * Odoo 17's number restarted with every session; the device counter of 19
+     * does not (it lives in the browser and keeps growing across sessions).
+     * After 9 999 orders on one browser, `session + order + line` no longer
+     * fits the 10 characters of position 53 and every card payment of that
+     * register is refused with the digits error. So only the last `room` digits
+     * are kept: below that size it is exactly the counter (the value 17 and 19
+     * sent so far). Like 17, it is not guaranteed unique: each device has its
+     * own counter, and 19 hands out again the numbers of orders deleted before
+     * being synchronised (`DeviceIdentifierSequence.saveUnusedNumber`).
+     *
+     * @param {Object} order
+     * @param {Number} room digits left for the order number in position 53
      */
-    async _nextTransactionNumber() {
-        if (!this.transactionNumbers?.length) {
-            // Odoo 19 exposes the connectivity state as `network.offline`; there
-            // is no `online` property, and reading one that does not exist means
-            // "always offline" for this code path.
-            const offline =
-                this.pos.data?.network?.offline ?? !navigator.onLine;
-            if (offline) {
-                return null;
-            }
-            const reserved = await this.pos.data.call(
-                "pos.payment.method",
-                "reserve_credibanco_transaction_numbers",
-                [[this.paymentMethod.id]],
-                { count: TRANSACTION_NUMBER_BATCH }
-            );
-            if (!Array.isArray(reserved)) {
-                // A wrong shape here is a server/programming error, not a lack of
-                // connectivity: say so instead of reporting the offline message.
-                throw new Error("credibanco_unexpected_reservation");
-            }
-            this.transactionNumbers = reserved.slice();
-        }
-        return this.transactionNumbers.shift() || null;
+    _orderNumber(order, room = FIELD_LIMITS.numberTransaction) {
+        const last = String(order.pos_reference || "").split("-").pop();
+        const counter = parseInt(last, 10);
+        const number =
+            Number.isFinite(counter) && counter > 0 ? counter : Number(order.sequence_number) || 0;
+        return String(room > 0 ? number % 10 ** room : number);
     }
 
     /**
      * Called by the core when the payment screen closes: drop the socket so a late
-     * answer cannot be applied, and forget the reserved block (the server keeps
-     * those numbers for the next screen, and gaps are cheaper than collisions).
+     * answer cannot be applied.
      */
     close() {
         this.api.abort();
-        this.transactionNumbers = [];
     }
 
     /**
@@ -660,16 +839,56 @@ export class PaymentCredibanco extends PaymentInterface {
         line.credibanco_cash_register = references.cashRegister.value;
         line.credibanco_number_transaction = references.numberTransaction.value;
         line.credibanco_operator = references.operator.value;
-        if (references.operatorTruncated && this._isDebug()) {
-            // Loud in development, silent in production: the cashier only ever sees
-            // the name shortened on the device, never in Odoo.
-            console.warn(
-                "Credibanco: el nombre del cajero excede la posición 83; se envía",
-                references.operator.value,
-                "en lugar de",
-                references.operatorFull
-            );
+    }
+
+    /**
+     * Terminal name, bridge host and port (with Odoo 17's fallbacks for an
+     * empty host or port, DEFAULTS17), and the answer timeout.
+     */
+    _terminalConfig() {
+        const method = this.paymentMethod;
+        const text = (value) => (value ? String(value).trim() : "");
+        return {
+            name: text(method.pos_payment_terminal_name),
+            host: text(method.pos_ip_host) || DEFAULTS17.host,
+            port: text(method.pos_websocket_port) || DEFAULTS17.port,
+            timeout: method.credibanco_timeout,
+        };
+    }
+
+    /**
+     * Why this method can not reach its terminal, or null. A method without a
+     * terminal name (left empty on purpose in a neutralized database, or never
+     * filled in) must not send anything.
+     */
+    _configProblem() {
+        if (this._terminalConfig().name) {
+            return null;
         }
+        return {
+            title: _t("Falta el nombre de la terminal"),
+            body: _t(
+                "El método de pago «%s» no tiene el nombre de la terminal Credibanco, " +
+                    "así que no se envió nada al datáfono. Configúrelo en Punto de " +
+                    "venta › Configuración › Credibanco Settings (debe coincidir con " +
+                    "el tcpIp.ini del puente) y vuelva a entrar a la caja.",
+                this.paymentMethod.name
+            ),
+        };
+    }
+
+    /**
+     * Positions a sale answer is matched on: the cash register (42) and the
+     * transaction number (53), the two values that identify the sale.  The
+     * cashier (83) is sent and stored but never matched: it is a first name,
+     * and the terminal may echo it zero-padded or with its accents changed,
+     * which made the POS discard genuine answers (see `answerMatches`).
+     */
+    _matchPositions(references) {
+        return {
+            [ANSWER.TERMINAL_ID]: references.cashRegister.value,
+            [ANSWER.TRANSACTION_NUMBER]: references.numberTransaction.value,
+        };
     }
 
     /**
@@ -843,8 +1062,86 @@ export class PaymentCredibanco extends PaymentInterface {
         }
     }
 
+    /**
+     * Odoo 17: «Tipo de pago» → Pago Total (el saldo) o Pago Parcial (monto
+     * digitado, mayor que 0 y menor que el saldo). Deja el monto en la línea.
+     */
+    async _chooseAmount(line) {
+        const order = line.pos_order_id;
+        // The line being sent is not `done` yet, so it is not in amountPaid:
+        // remainingDue is the balance before this charge, like 17's get_due().
+        const due = order.currency.round(order.remainingDue);
+        if (!(due > 0)) {
+            this._alert(_t(MSG17.totalValue[0]), _t(MSG17.totalValue[1]));
+            return false;
+        }
+        const type = await makeAwaitable(this.pos.dialog, SelectionPopup, {
+            title: _t("Tipo de pago"),
+            list: [
+                { id: 1, label: _t("Pago Total"), isSelected: false, item: 1 },
+                { id: 2, label: _t("Pago Parcial"), isSelected: false, item: 2 },
+            ],
+        });
+        if (!type) {
+            return false;
+        }
+        if (type === 1) {
+            line.setAmount(due);
+            return true;
+        }
+        const typed = await makeAwaitable(this.pos.dialog, TextInputPopup, {
+            title: _t("Pago Parcial"),
+            // 17 lo mostraba como cuerpo; TextInputPopup de 19 no tiene cuerpo.
+            placeholder: _t(
+                "Por favor ingrese el monto parcial de la orden de compra sin comas, ni puntos."
+            ),
+        });
+        const partial = /^\s*\d+\s*$/.test(typed ?? "") ? parseInt(typed, 10) : NaN;
+        if (!(partial > 0) || partial >= due) {
+            this._alert(_t(MSG17.partialValue[0]), _t(MSG17.partialValue[1]));
+            return false;
+        }
+        line.setAmount(partial);
+        return true;
+    }
+
+    /**
+     * Odoo 17 (processPayWithTerminal): aviso al cajero y pantalla bloqueada
+     * mientras se espera al datáfono. Además impide borrar la línea o salir de la
+     * pantalla con la transacción en curso.
+     */
+    async _withWaiting(message, operation) {
+        const services = this.env.services;
+        const closeNotification = services.notification?.add(message, {
+            type: "info",
+            sticky: true,
+        });
+        services.ui?.block();
+        try {
+            return await operation();
+        } finally {
+            services.ui?.unblock();
+            if (typeof closeNotification === "function") {
+                closeNotification();
+            }
+        }
+    }
+
+    _alertAndWait(title, body) {
+        return new Promise((resolve) => {
+            this.pos.dialog.add(AlertDialog, { title, body }, { onClose: () => resolve() });
+        });
+    }
+
     async _confirmAmounts(fields) {
-        const money = (value) => this.env.utils.formatCurrency(Number(value) || 0);
+        // Odoo 17: pesos colombianos sin decimales.
+        const money = (value) =>
+            new Intl.NumberFormat("es-CO", {
+                style: "currency",
+                currency: "COP",
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 0,
+            }).format(Number(value) || 0);
         const response = await makeAwaitable(this.pos.dialog, TextListPopup, {
             title: _t("Valores de la transacción"),
             body: _t("Confirme los valores antes de proceder con el pago:"),
