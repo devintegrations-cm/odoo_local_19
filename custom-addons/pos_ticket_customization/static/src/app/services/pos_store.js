@@ -18,6 +18,24 @@ import {
 
 const { DateTime } = luxon;
 
+// Ancho en px de `.pos-receipt-print` (point_of_sale/static/src/css/pos_receipts.css),
+// el clon del ticket que `htmlToCanvas` rasteriza para la impresora térmica. Un QR
+// configurado al N % del ancho se pide al servidor a `512 * N / 100` px de lado para
+// que la imagen llegue ya a su tamaño de impresión y no se reescale (borrosa).
+const RECEIPT_PRINT_WIDTH_PX = 512;
+
+// Tipos de bloque que dibujan un QR y se dimensionan en % del ancho del ticket.
+// Debe coincidir con `QR_TYPES` de `models/pos_receipt_custom_block.py`.
+const QR_BLOCK_TYPES = new Set([
+    "url_qr",
+    "qr_text",
+    "review_qr",
+    "whatsapp_qr",
+    "wifi_qr",
+    "vcard_qr",
+    "payment_qr",
+]);
+
 patch(PosStore.prototype, {
     async setup(...args) {
         await super.setup(...arguments);
@@ -247,7 +265,18 @@ patch(PosStore.prototype, {
             fallbackText: "",
             width: block.barcode_width || 150,
             height: block.barcode_height || 150,
+            // Solo QR: ancho en % del ticket (la plantilla lo pone como estilo).
+            sizePercent: null,
+            // Tamaño de la leyenda y del texto, en % de la letra normal del ticket.
+            textSizePercent: block.text_size_percent || 100,
         };
+        if (QR_BLOCK_TYPES.has(block.block_type)) {
+            const percent = block.qr_size_percent || 30;
+            const side = Math.round((RECEIPT_PRINT_WIDTH_PX * percent) / 100);
+            prepared.sizePercent = percent;
+            prepared.width = side;
+            prepared.height = side;
+        }
         const content = resolvePlaceholders(block.content, context);
         const size = { width: prepared.width, height: prepared.height };
         let message = "";

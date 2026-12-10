@@ -5,9 +5,6 @@
   captura de uso se ve así.
 - **Recibo básico.** Los bloques *Antes del pie* se insertan junto a `div.before-footer`, que en la
   plantilla de Odoo 19 está dentro de `t-if="!props.basic_receipt"`; en un recibo básico no salen.
-- **Bloques archivados en el formulario de la tienda.** El campo `custom_receipt_block_ids` lleva
-  `context="{'active_test': False}"`, pero la lista embebida solo muestra los activos. Se ven y se
-  reactivan desde el menú global o desde *Configurar bloques*.
 - **El contador de Ajustes cuenta solo los activos**, aunque la etiqueta dice *Bloques
   configurados*.
 - La frecuencia ya no se reinicia en cada sesión de caja: en Odoo 19 `sequence_number` lo asigna
@@ -26,11 +23,21 @@
   (`POS_LOADED_FIELDS`).
 - `models/pos_session.py`: agrega el modelo en `_load_pos_data_models()`. El dominio de carga solo
   trae los bloques activos de la tienda de la sesión.
-- `models/pos_config.py`: el One2many `custom_receipt_block_ids` y la acción que abre los bloques de
-  una tienda.
-- `models/res_config_settings.py`: el contador y el botón de *Ajustes*.
-- `views/`: la sección en el formulario de `pos.config`, la opción en *Ajustes › Recibos y
-  facturas*, las listas, el formulario, la búsqueda y el menú global.
+- `models/pos_config.py`: el One2many `custom_receipt_block_ids`, la acción que abre los bloques de
+  una tienda y los tamaños del encabezado y del pie (`ptc_receipt_header_size`,
+  `ptc_receipt_footer_size`, `ptc_receipt_compact_text`).
+- `models/res_config_settings.py`: el contador, el botón de *Ajustes* y los related `pos_ptc_*`.
+- `views/`: las opciones en *Ajustes › Facturas y recibos*, las listas, el formulario, la búsqueda y
+  el menú global.
+- `static/src/app/screens/receipt_screen/receipt/receipt_header/receipt_header.xml` y
+  `order_receipt.xml`: xpath `position="attributes"` sobre el texto de encabezado y de pie del core;
+  agregan la clase `o_ptc_receipt_header` / `o_ptc_receipt_footer` y el tamaño como estilo. Con 100 %
+  y sin compactar el estilo es el del core.
+- `migrations/19.0.1.2.0/`: el pre-migrate convierte el ancho en px de los QR al % equivalente
+  (`ancho / 5`, 150 px → 30 %, acotado a 15–100) antes de que el ORM cree la columna con su default;
+  el post-migrate marca `pos.config.last_data_change` para que cada caja descarte su copia local y
+  recargue los valores nuevos (el POS solo pide los registros con `write_date` posterior a su
+  última carga, y estos valores se escriben sin tocarlo).
 - `security/`: permisos por grupo y regla multicompañía sobre el `company_id` heredado de la tienda.
 - `static/src/utils/receipt_block_utils.js`: URLs de `/report/barcode`, payloads de WiFi, vCard,
   WhatsApp y reseña, marcadores y texto de respaldo.

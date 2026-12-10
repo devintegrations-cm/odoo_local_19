@@ -88,20 +88,22 @@ class TestCodeSize(TestPosReceiptCustomBlock):
     el ticket sale con la imagen rota, sin ningún error en el log."""
 
     def test_size_must_be_positive(self):
+        # Los QR se dimensionan en % (`qr_size_percent`): los px se validan en
+        # el código de barras (y la imagen), que siguen usándolos.
         with self.assertRaises(ValidationError):
-            self._block(block_type='url_qr', content='https://x.co', barcode_width=0)
+            self._block(block_type='barcode', content='ORD-00042', barcode_width=0)
         with self.assertRaises(ValidationError):
-            self._block(block_type='url_qr', content='https://x.co', barcode_height=-1)
+            self._block(block_type='barcode', content='ORD-00042', barcode_height=-1)
 
     def test_size_upper_bound(self):
         self._block(
-            block_type='url_qr', content='https://x.co',
+            block_type='barcode', content='ORD-00042',
             barcode_width=MAX_CODE_SIDE, barcode_height=MAX_CODE_SIDE,
         )
         for width, height in [(MAX_CODE_SIDE + 1, 150), (150, MAX_CODE_SIDE + 1)]:
             with self.subTest(width=width, height=height), self.assertRaises(ValidationError):
                 self._block(
-                    block_type='url_qr', content='https://x.co',
+                    block_type='barcode', content='ORD-00042',
                     barcode_width=width, barcode_height=height,
                 )
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Vista de lista embebida en pos.config -->
+    <!-- Lista de los bloques de un punto de venta (se abre desde Ajustes) -->
     <record id="pos_receipt_custom_block_view_list" model="ir.ui.view">
         <field name="name">pos.receipt.custom.block.list</field>
         <field name="model">pos.receipt.custom.block</field>
@@ -22,6 +22,14 @@
                 <field name="barcode_type"
                        invisible="block_type != 'barcode'"
                        required="block_type == 'barcode'"/>
+
+                <field name="qr_size_percent"
+                       optional="show"
+                       invisible="block_type not in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')"/>
+
+                <field name="text_size_percent"
+                       optional="hide"
+                       invisible="block_type in ('separator', 'image')"/>
 
                 <field name="date_start" optional="show"/>
                 <field name="date_stop" optional="show"/>
@@ -56,6 +64,10 @@
                 <field name="alignment"/>
                 <field name="label"/>
                 <field name="content" optional="show"/>
+                <field name="qr_size_percent"
+                       optional="show"
+                       invisible="block_type not in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')"/>
+                <field name="text_size_percent" optional="hide"/>
                 <field name="date_start" optional="hide"/>
                 <field name="date_stop" optional="hide"/>
                 <field name="min_amount" optional="hide"/>
@@ -122,6 +134,9 @@
 
                         <field name="label"
                                invisible="block_type == 'separator'"/>
+
+                        <field name="text_size_percent"
+                               invisible="block_type in ('separator', 'image')"/>
 
                         <field name="content"
                                invisible="block_type in ('separator', 'image', 'whatsapp_qr', 'wifi_qr', 'vcard_qr')"
@@ -191,16 +206,28 @@
                         <field name="barcode_humanreadable"
                                invisible="block_type != 'barcode'"/>
 
-                        <field name="barcode_width"/>
-
-                        <field name="barcode_height"
-                               invisible="block_type == 'image'"/>
+                        <field name="qr_size_percent"
+                               invisible="block_type not in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')"
+                               required="block_type in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')"/>
 
                         <div colspan="2"
-                             class="text-muted">
+                             class="text-muted"
+                             invisible="block_type not in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')">
+                            Porcentaje del ancho del ticket. Con 30 % el QR ocupa casi
+                            un tercio del papel, en 58 mm y en 80 mm.
+                        </div>
+
+                        <!-- Los QR se dimensionan en %: los px solo aplican al código de barras y a la imagen. -->
+                        <field name="barcode_width"
+                               invisible="block_type in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')"/>
+
+                        <field name="barcode_height"
+                               invisible="block_type != 'barcode'"/>
+
+                        <div colspan="2"
+                             class="text-muted"
+                             invisible="block_type in ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')">
                             En impresión térmica el ticket se rasteriza a 512 px de ancho.
-                            Mantén los QR entre 120 y 200 px para que sean legibles tanto
-                            en 58 mm como en 80 mm.
                         </div>
 
                     </group>

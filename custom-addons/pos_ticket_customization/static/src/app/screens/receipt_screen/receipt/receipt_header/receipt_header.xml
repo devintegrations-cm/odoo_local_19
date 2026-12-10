@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <!--
+        Tamaño e interlineado del encabezado configurable (`receipt_header`), por
+        caja (`pos.config.ptc_receipt_header_size` / `ptc_receipt_compact_text`).
+
+        Se reemplaza el `style` estático del core por un `t-attf-style` que lo
+        reproduce y solo añade declaraciones cuando el tamaño no es 100 o el
+        interlineado es compacto: con los valores por defecto el HTML resultante es
+        el mismo que el del core. El % es relativo a la letra del ticket (30 px en
+        `.pos-receipt-print`, el clon que se rasteriza para la impresora).
+    -->
+    <t t-name="pos_ticket_customization.ReceiptHeader"
+       t-inherit="point_of_sale.ReceiptHeader"
+       t-inherit-mode="extension">
+
+        <xpath expr="//div[@t-if='order.config.receipt_header']" position="attributes">
+            <attribute name="class" add="o_ptc_receipt_header" separator=" "/>
+            <attribute name="style"/>
+            <attribute name="t-attf-style">white-space:pre-line{{ order.config.ptc_receipt_header_size and order.config.ptc_receipt_header_size !== 100 ? '; font-size: ' + order.config.ptc_receipt_header_size + '%' : '' }}{{ order.config.ptc_receipt_compact_text ? '; line-height: 1.15' : '' }}</attribute>
+        </xpath>
+
+    </t>
+
+</templates>

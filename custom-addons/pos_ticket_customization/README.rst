@@ -4,7 +4,7 @@ POS - Información adicional en el ticket
 
 ..
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-   !! Generado por .claude/scripts/gen_readme.py          !!
+   !! Generado a partir de los fragmentos de readme/      !!
    !! Los cambios se sobrescriben: editar readme/*.md     !!
    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
@@ -74,23 +74,41 @@ pedido vivo en lugar de ``export_for_printing()``.
 Configuration
 =============
 
-Los bloques se configuran por punto de venta. El acceso principal está en *Punto de venta ›
-Configuración › Punto de venta*: al abrir una tienda, al final del formulario aparece la sección
-**Ticket – Información adicional**, con una lista editable en línea. Cada fila es un bloque; se
-reordenan arrastrando el ícono de la izquierda y se apagan con el interruptor **Activo**.
+Todo se configura por punto de venta en *Punto de venta › Configuración › Ajustes*, sección
+**Facturas y recibos**, con la tienda elegida arriba en **Punto de venta**.
+
+Tamaño del encabezado y del pie de página
+-----------------------------------------
+
+El ticket se dibuja para la impresora a 512 px de ancho con letra de 30 px, así que un encabezado o
+un pie largo (aviso de propina, datos de contacto…) ocupa mucho papel. El ajuste **Tamaño del
+encabezado y pie** aparece al marcar **Encabezado y pie de página personalizados** y afecta solo a
+esos dos textos:
+
+- **Encabezado (%)** y **Pie de página (%)** (por defecto 100, de 50 a 150): tamaño de la letra en
+  % de la letra normal del ticket. El largo baja más que el tamaño, porque entran más palabras por
+  línea y cada línea es más baja: al 70 % el pie ocupa cerca de la mitad.
+- **Interlineado compacto** (por defecto desmarcado): menos espacio entre líneas en los dos textos.
 
 .. figure:: ../static/description/01_configuracion.png
-   :alt: Punto de venta › Configuración › Punto de venta › (tienda): sección Ticket – Información adicional
+   :alt: Ajustes › Punto de venta › Facturas y recibos: Tamaño del encabezado y pie
 
-   Punto de venta › Configuración › Punto de venta › (tienda): sección Ticket – Información adicional
+   Ajustes › Punto de venta › Facturas y recibos: Tamaño del encabezado y pie
 
-Hay dos accesos más al mismo modelo:
+Bloques
+-------
 
-- *Punto de venta › Configuración › Ajustes*, bloque **Recibos y facturas**, opción **Información
-  adicional en el ticket**: muestra cuántos bloques activos tiene la tienda elegida arriba y el
-  botón **Configurar bloques**, que abre la lista de esa tienda.
+Hay dos accesos a los bloques:
+
+- En la misma sección, opción **Información adicional en el ticket**: muestra cuántos bloques
+  activos tiene la tienda elegida arriba y el botón **Configurar bloques**, que abre la lista de esa
+  tienda. Cada fila es un bloque; se reordenan arrastrando el ícono de la izquierda y se apagan con
+  el interruptor **Activo**.
 - *Punto de venta › Configuración › Ticket – Información adicional*: lista de todas las tiendas,
   con filtros para agrupar por punto de venta, tipo o posición y para ver los archivados.
+
+Desde la versión 19.0.1.2.0 la lista ya no aparece en el formulario de la tienda (ni en el popup de
+configuración rápida del tablero del POS): se quitó por espacio.
 
 .. figure:: ../static/description/02_ajustes.png
    :alt: Ajustes › Punto de venta › Recibos y facturas: opción Información adicional en el ticket
@@ -107,9 +125,9 @@ Al abrir un bloque desde la lista global o desde *Configurar bloques* se ve el f
 Los grupos de campos cambian según el tipo elegido.
 
 .. figure:: ../static/description/03_bloque.png
-   :alt: Formulario de un bloque de tipo QR de WiFi
+   :alt: Formulario de un bloque de tipo QR de WiFi (captura de 19.0.1.1: en 19.0.1.2 el tamaño del QR se pide en %, no en px)
 
-   Formulario de un bloque de tipo QR de WiFi
+   Formulario de un bloque de tipo QR de WiFi (captura de 19.0.1.1: en 19.0.1.2 el tamaño del QR se pide en %, no en px)
 
 - **Punto de venta** (obligatorio): la tienda dueña del bloque. Si se elimina la tienda, se
   eliminan sus bloques.
@@ -129,8 +147,14 @@ Los grupos de campos cambian según el tipo elegido.
   dirección.
 - **Simbología** (solo código de barras, por defecto Code 128) y **Mostrar valor** (imprime el
   valor legible bajo las barras).
-- **Ancho / Alto (px)** (por defecto 150 × 150; al elegir *Código de barras* pasa a 300 × 60): entre
-  1 y 1000 px. Para impresora térmica se recomiendan QR de 120 a 200 px.
+- **Tamaño del QR (% del ancho)** (solo los tipos QR, por defecto 30, de 15 a 100): ancho del código
+  en % del ancho del ticket, igual en papel de 58 y de 80 mm. El código se genera ya a ese tamaño,
+  así que sale nítido. Para que un celular lo lea bien en 80 mm se recomienda 45–60 %; si el
+  contenido es largo (una URL de más de 100 caracteres), mejor el valor alto o acortar la URL.
+- **Ancho / Alto (px)** (solo código de barras e imagen; por defecto 150 × 150, y 300 × 60 al elegir
+  *Código de barras*): entre 1 y 1000 px.
+- **Tamaño del texto (%)** (por defecto 100, de 50 a 150): tamaño de la leyenda y del texto del
+  bloque. En un *Texto legal* se suma a su reducción propia (al 80 %, el texto legal sale al 60 %).
 - **Vigente desde / hasta** (opcionales): vacío significa sin límite.
 - **Importe mínimo** (por defecto 0): el bloque solo sale si el total con impuestos del pedido es
   igual o mayor. 0 significa sin mínimo.
@@ -149,7 +173,9 @@ Validaciones al guardar
 - EAN-8 y EAN-13 deben tener la longitud y el dígito de control correctos, salvo que el valor lleve
   marcadores.
 - *Vigente desde* no puede ser posterior a *Vigente hasta*.
-- Ancho y alto deben ser mayores que 0 y no pasar de 1000 px.
+- Ancho y alto de código de barras e imagen deben ser mayores que 0 y no pasar de 1000 px.
+- El tamaño del QR va de 15 a 100 %; el del texto del bloque, el del encabezado y el del pie, de 50
+  a 150 %.
 
 Marcadores
 ----------
@@ -160,8 +186,8 @@ existe se imprime tal cual, para que el error se vea en el ticket.
 
 A tener en cuenta:
 
-- Los cambios se ven en el POS después de volver a entrar a la sesión o recargar la pestaña: los
-  bloques se cargan al abrir el POS.
+- Los cambios se ven en el POS después de volver a entrar a la sesión desde el backend (*Continuar
+  vendiendo* / *Abrir caja*): los bloques y los ajustes de la tienda se cargan al abrir el POS.
 - Los bloques archivados no se cargan en el POS.
 
 Usage
@@ -219,9 +245,12 @@ Solución de problemas
   *Configuración*.
 - **Sale el texto en lugar del código.** El código no se pudo generar (sin conexión con el
   servidor). Al recuperar la conexión, la siguiente impresión vuelve a intentarlo.
-- **Un bloque archivado no aparece en la lista de la tienda.** La lista del formulario de la tienda
-  solo muestra los activos; para reactivarlo, usar el menú *Ticket – Información adicional* con el
-  filtro *Archivado*.
+- **Un bloque archivado no aparece en la lista de la tienda.** Para reactivarlo, usar el menú
+  *Ticket – Información adicional* con el filtro *Archivado*.
+- **El QR se ve chico o no se lee.** Subir **Tamaño del QR (% del ancho)** del bloque (45–60 % en 80
+  mm). Si la URL es muy larga, el código tiene muchos puntos y conviene acortarla.
+- **El ticket sale muy largo.** Bajar **Pie de página (%)** y **Encabezado (%)** en *Ajustes ›
+  Facturas y recibos* (por ejemplo 70 %) y marcar **Interlineado compacto**.
 
 Known issues / Roadmap
 ======================
@@ -234,9 +263,6 @@ Limitaciones conocidas
   captura de uso se ve así.
 - **Recibo básico.** Los bloques *Antes del pie* se insertan junto a ``div.before-footer``, que en la
   plantilla de Odoo 19 está dentro de ``t-if="!props.basic_receipt"``; en un recibo básico no salen.
-- **Bloques archivados en el formulario de la tienda.** El campo ``custom_receipt_block_ids`` lleva
-  ``context="{'active_test': False}"``, pero la lista embebida solo muestra los activos. Se ven y se
-  reactivan desde el menú global o desde *Configurar bloques*.
 - **El contador de Ajustes cuenta solo los activos**, aunque la etiqueta dice *Bloques
   configurados*.
 - La frecuencia ya no se reinicia en cada sesión de caja: en Odoo 19 ``sequence_number`` lo asigna
@@ -256,11 +282,21 @@ Componentes
   (``POS_LOADED_FIELDS``).
 - ``models/pos_session.py``: agrega el modelo en ``_load_pos_data_models()``. El dominio de carga solo
   trae los bloques activos de la tienda de la sesión.
-- ``models/pos_config.py``: el One2many ``custom_receipt_block_ids`` y la acción que abre los bloques de
-  una tienda.
-- ``models/res_config_settings.py``: el contador y el botón de *Ajustes*.
-- ``views/``: la sección en el formulario de ``pos.config``, la opción en *Ajustes › Recibos y
-  facturas*, las listas, el formulario, la búsqueda y el menú global.
+- ``models/pos_config.py``: el One2many ``custom_receipt_block_ids``, la acción que abre los bloques de
+  una tienda y los tamaños del encabezado y del pie (``ptc_receipt_header_size``,
+  ``ptc_receipt_footer_size``, ``ptc_receipt_compact_text``).
+- ``models/res_config_settings.py``: el contador, el botón de *Ajustes* y los related ``pos_ptc_*``.
+- ``views/``: las opciones en *Ajustes › Facturas y recibos*, las listas, el formulario, la búsqueda y
+  el menú global.
+- ``static/src/app/screens/receipt_screen/receipt/receipt_header/receipt_header.xml`` y
+  ``order_receipt.xml``: xpath ``position="attributes"`` sobre el texto de encabezado y de pie del core;
+  agregan la clase ``o_ptc_receipt_header`` / ``o_ptc_receipt_footer`` y el tamaño como estilo. Con 100 %
+  y sin compactar el estilo es el del core.
+- ``migrations/19.0.1.2.0/``: el pre-migrate convierte el ancho en px de los QR al % equivalente
+  (``ancho / 5``, 150 px → 30 %, acotado a 15–100) antes de que el ORM cree la columna con su default;
+  el post-migrate marca ``pos.config.last_data_change`` para que cada caja descarte su copia local y
+  recargue los valores nuevos (el POS solo pide los registros con ``write_date`` posterior a su
+  última carga, y estos valores se escriben sin tocarlo).
 - ``security/``: permisos por grupo y regla multicompañía sobre el ``company_id`` heredado de la tienda.
 - ``static/src/utils/receipt_block_utils.js``: URLs de ``/report/barcode``, payloads de WiFi, vCard,
   WhatsApp y reseña, marcadores y texto de respaldo.

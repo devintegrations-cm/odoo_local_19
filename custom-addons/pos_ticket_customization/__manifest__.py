@@ -1,6 +1,6 @@
 {
     'name': 'POS - Información adicional en el ticket',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.2.0',
     'category': 'Sales/Point of Sale',
     'summary': 'Bloques configurables por tienda en el ticket del POS: texto, QR, códigos de barras, WiFi, reseñas, vCard.',
     'description': """
@@ -18,7 +18,7 @@ la caja pierda la conexión con el servidor; si aun así alguna no se puede gene
 el bloque imprime la misma información en texto (SSID y clave del WiFi, la URL,
 el teléfono...) en lugar de dejar un hueco en blanco.
 """,
-    'author': 'Libertario Coffee',
+    'author': 'Miguel Bolivar',
     'website': 'https://libertariocoffee.com',
     'license': 'LGPL-3',
     'depends': ['point_of_sale'],
@@ -26,7 +26,6 @@ el teléfono...) en lugar de dejar un hueco en blanco.
         'security/ir.model.access.csv',
         'security/pos_receipt_custom_block_rules.xml',
         'views/pos_receipt_custom_block_views.xml',
-        'views/pos_config_view.xml',
         'views/res_config_settings_views.xml',
     ],
     'assets': {
@@ -39,6 +38,7 @@ el teléfono...) en lugar de dejar un hueco en blanco.
             'pos_ticket_customization/static/src/app/screens/receipt_screen/receipt/order_receipt.js',
             'pos_ticket_customization/static/src/app/screens/receipt_screen/receipt/order_receipt.scss',
             'pos_ticket_customization/static/src/app/screens/receipt_screen/receipt/order_receipt.xml',
+            'pos_ticket_customization/static/src/app/screens/receipt_screen/receipt/receipt_header/receipt_header.xml',
         ],
         # Los tests unitarios cubren `receipt_block_utils.js`, que no depende del
         # POS (solo de `_t`), así que se puede cargar suelto en el bundle de tests

@@ -49,6 +49,52 @@
 
             </xpath>
 
+            <!--
+                Justo después del setting del core que activa el encabezado y el
+                pie. Ese setting no tiene id, así que se ancla por el campo que
+                contiene, nunca por su posición en el bloque.
+            -->
+            <xpath expr="//block[@id='pos_bills_and_receipts_section']/setting[field[@name='pos_is_header_or_footer']]"
+                   position="after">
+
+                <setting id="pos_ptc_receipt_header_footer_size"
+                         string="Tamaño del encabezado y pie"
+                         help="Tamaño del texto del encabezado y del pie de página del ticket, en % del tamaño de letra normal del ticket (100 = sin cambios)"
+                         invisible="not pos_is_header_or_footer">
+
+                    <div class="content-group mt16">
+
+                        <div>
+                            <label for="pos_ptc_receipt_header_size"
+                                   string="Encabezado (%)"
+                                   class="o_light_label me-2"/>
+                            <field name="pos_ptc_receipt_header_size"
+                                   class="oe_inline"
+                                   style="width: 5rem;"/>
+                        </div>
+
+                        <div class="mt8">
+                            <label for="pos_ptc_receipt_footer_size"
+                                   string="Pie de página (%)"
+                                   class="o_light_label me-2"/>
+                            <field name="pos_ptc_receipt_footer_size"
+                                   class="oe_inline"
+                                   style="width: 5rem;"/>
+                        </div>
+
+                        <div class="mt8">
+                            <field name="pos_ptc_receipt_compact_text"/>
+                            <label for="pos_ptc_receipt_compact_text"
+                                   string="Interlineado compacto"
+                                   class="o_light_label"/>
+                        </div>
+
+                    </div>
+
+                </setting>
+
+            </xpath>
+
         </field>
     </record>
 

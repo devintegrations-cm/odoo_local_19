@@ -14,27 +14,61 @@ ninguna librería JavaScript externa. Las imágenes se incrustan en el ticket, a
 imprimiendo aunque la caja pierda la conexión, y si un código no se puede generar se imprime la
 misma información en texto.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
-<h2>Configuración</h2>
-<p style="margin:0 0 12px;">Los bloques se configuran por punto de venta. El acceso principal está en <em>Punto de venta ›
-Configuración › Punto de venta</em>: al abrir una tienda, al final del formulario aparece la sección
-<strong>Ticket – Información adicional</strong>, con una lista editable en línea. Cada fila es un bloque; se
-reordenan arrastrando el ícono de la izquierda y se apagan con el interruptor <strong>Activo</strong>.</p>
-<div class="lc-fig"><img alt="Punto de venta › Configuración › Punto de venta › (tienda): sección Ticket – Información adicional" src="01_configuracion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Punto de venta › Configuración › Punto de venta › (tienda): sección Ticket – Información adicional</p></div>
-<p style="margin:0 0 12px;">Hay dos accesos más al mismo modelo:</p>
+<h2>Instalación</h2>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Dependencias</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><em>Punto de venta › Configuración › Ajustes</em>, bloque <strong>Recibos y facturas</strong>, opción <strong>Información
-  adicional en el ticket</strong>: muestra cuántos bloques activos tiene la tienda elegida arriba y el
-  botón <strong>Configurar bloques</strong>, que abre la lista de esa tienda.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale</code>. No hay dependencias externas ni librerías de Python adicionales.</li>
+</ul>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Pasos de instalación</h2>
+<p style="margin:0 0 12px;">Instalar el módulo desde <em>Aplicaciones</em>. Crea el modelo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.receipt.custom.block</code>, sus permisos y
+una regla multicompañía. Después de instalar o actualizar, hay que <strong>volver a entrar al POS</strong> desde
+el backend (o recargar la pestaña) para que cargue los archivos nuevos y los bloques.</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Permisos</h2>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>Administrador del POS</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.group_pos_manager</code>) y <strong>Ajustes</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">base.group_system</code>):
+  lectura y escritura de bloques.</li>
+<li style="margin-bottom:7px;"><strong>Usuario del POS</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.group_pos_user</code>): solo lectura, que es lo que necesita la
+  caja para cargar los bloques al abrir la sesión.</li>
+</ul>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Migración desde Odoo 17</h2>
+<p style="margin:0 0 12px;">El módulo conserva el nombre técnico, el modelo y los nombres de campo de la versión 17, así que
+los bloques ya configurados se mantienen sin script de datos. Lo que cambió es el código del POS:
+la carga de datos pasó al contrato <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.load.mixin</code> de Odoo 19 y el ticket se arma a partir del
+pedido vivo en lugar de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">export_for_printing()</code>.</p>
+<h2>Configuración</h2>
+<p style="margin:0 0 12px;">Todo se configura por punto de venta en <em>Punto de venta › Configuración › Ajustes</em>, sección
+<strong>Facturas y recibos</strong>, con la tienda elegida arriba en <strong>Punto de venta</strong>.</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Tamaño del encabezado y del pie de página</h2>
+<p style="margin:0 0 12px;">El ticket se dibuja para la impresora a 512 px de ancho con letra de 30 px, así que un encabezado o
+un pie largo (aviso de propina, datos de contacto…) ocupa mucho papel. El ajuste <strong>Tamaño del
+encabezado y pie</strong> aparece al marcar <strong>Encabezado y pie de página personalizados</strong> y afecta solo a
+esos dos textos:</p>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>Encabezado (%)</strong> y <strong>Pie de página (%)</strong> (por defecto 100, de 50 a 150): tamaño de la letra en
+  % de la letra normal del ticket. El largo baja más que el tamaño, porque entran más palabras por
+  línea y cada línea es más baja: al 70 % el pie ocupa cerca de la mitad.</li>
+<li style="margin-bottom:7px;"><strong>Interlineado compacto</strong> (por defecto desmarcado): menos espacio entre líneas en los dos textos.</li>
+</ul>
+<div class="lc-fig"><img alt="Ajustes › Punto de venta › Facturas y recibos: Tamaño del encabezado y pie" src="01_configuracion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ajustes › Punto de venta › Facturas y recibos: Tamaño del encabezado y pie</p></div>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Bloques</h2>
+<p style="margin:0 0 12px;">Hay dos accesos a los bloques:</p>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;">En la misma sección, opción <strong>Información adicional en el ticket</strong>: muestra cuántos bloques
+  activos tiene la tienda elegida arriba y el botón <strong>Configurar bloques</strong>, que abre la lista de esa
+  tienda. Cada fila es un bloque; se reordenan arrastrando el ícono de la izquierda y se apagan con
+  el interruptor <strong>Activo</strong>.</li>
 <li style="margin-bottom:7px;"><em>Punto de venta › Configuración › Ticket – Información adicional</em>: lista de todas las tiendas,
   con filtros para agrupar por punto de venta, tipo o posición y para ver los archivados.</li>
 </ul>
+<p style="margin:0 0 12px;">Desde la versión 19.0.1.2.0 la lista ya no aparece en el formulario de la tienda (ni en el popup de
+configuración rápida del tablero del POS): se quitó por espacio.</p>
 <div class="lc-fig"><img alt="Ajustes › Punto de venta › Recibos y facturas: opción Información adicional en el ticket" src="02_ajustes.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ajustes › Punto de venta › Recibos y facturas: opción Información adicional en el ticket</p></div>
 <p style="margin:0 0 12px;">Todas las opciones requieren el grupo <strong>Administrador del POS</strong>. Si no hay ningún bloque, el ticket
 se imprime igual que el estándar de Odoo.</p>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Campos de un bloque</h2>
 <p style="margin:0 0 12px;">Al abrir un bloque desde la lista global o desde <em>Configurar bloques</em> se ve el formulario completo.
 Los grupos de campos cambian según el tipo elegido.</p>
-<div class="lc-fig"><img alt="Formulario de un bloque de tipo QR de WiFi" src="03_bloque.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Formulario de un bloque de tipo QR de WiFi</p></div>
+<div class="lc-fig"><img alt="Formulario de un bloque de tipo QR de WiFi (captura de 19.0.1.1: en 19.0.1.2 el tamaño del QR se pide en %, no en px)" src="03_bloque.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Formulario de un bloque de tipo QR de WiFi (captura de 19.0.1.1: en 19.0.1.2 el tamaño del QR se pide en %, no en px)</p></div>
 <ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;"><strong>Punto de venta</strong> (obligatorio): la tienda dueña del bloque. Si se elimina la tienda, se
   eliminan sus bloques.</li>
@@ -54,8 +88,14 @@ Los grupos de campos cambian según el tipo elegido.</p>
   dirección.</li>
 <li style="margin-bottom:7px;"><strong>Simbología</strong> (solo código de barras, por defecto Code 128) y <strong>Mostrar valor</strong> (imprime el
   valor legible bajo las barras).</li>
-<li style="margin-bottom:7px;"><strong>Ancho / Alto (px)</strong> (por defecto 150 × 150; al elegir <em>Código de barras</em> pasa a 300 × 60): entre
-  1 y 1000 px. Para impresora térmica se recomiendan QR de 120 a 200 px.</li>
+<li style="margin-bottom:7px;"><strong>Tamaño del QR (% del ancho)</strong> (solo los tipos QR, por defecto 30, de 15 a 100): ancho del código
+  en % del ancho del ticket, igual en papel de 58 y de 80 mm. El código se genera ya a ese tamaño,
+  así que sale nítido. Para que un celular lo lea bien en 80 mm se recomienda 45–60 %; si el
+  contenido es largo (una URL de más de 100 caracteres), mejor el valor alto o acortar la URL.</li>
+<li style="margin-bottom:7px;"><strong>Ancho / Alto (px)</strong> (solo código de barras e imagen; por defecto 150 × 150, y 300 × 60 al elegir
+  <em>Código de barras</em>): entre 1 y 1000 px.</li>
+<li style="margin-bottom:7px;"><strong>Tamaño del texto (%)</strong> (por defecto 100, de 50 a 150): tamaño de la leyenda y del texto del
+  bloque. En un <em>Texto legal</em> se suma a su reducción propia (al 80 %, el texto legal sale al 60 %).</li>
 <li style="margin-bottom:7px;"><strong>Vigente desde / hasta</strong> (opcionales): vacío significa sin límite.</li>
 <li style="margin-bottom:7px;"><strong>Importe mínimo</strong> (por defecto 0): el bloque solo sale si el total con impuestos del pedido es
   igual o mayor. 0 significa sin mínimo.</li>
@@ -72,7 +112,9 @@ por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;p
 <li style="margin-bottom:7px;">EAN-8 y EAN-13 deben tener la longitud y el dígito de control correctos, salvo que el valor lleve
   marcadores.</li>
 <li style="margin-bottom:7px;"><em>Vigente desde</em> no puede ser posterior a <em>Vigente hasta</em>.</li>
-<li style="margin-bottom:7px;">Ancho y alto deben ser mayores que 0 y no pasar de 1000 px.</li>
+<li style="margin-bottom:7px;">Ancho y alto de código de barras e imagen deben ser mayores que 0 y no pasar de 1000 px.</li>
+<li style="margin-bottom:7px;">El tamaño del QR va de 15 a 100 %; el del texto del bloque, el del encabezado y el del pie, de 50
+  a 150 %.</li>
 </ul>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Marcadores</h2>
 <p style="margin:0 0 12px;">Disponibles en <em>Contenido</em>, <em>Leyenda</em> y <em>Mensaje de WhatsApp</em>: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{order_name}</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{total}</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{date}</code>,
@@ -80,8 +122,8 @@ por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;p
 existe se imprime tal cual, para que el error se vea en el ticket.</p>
 <p style="margin:0 0 12px;">A tener en cuenta:</p>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;">Los cambios se ven en el POS después de volver a entrar a la sesión o recargar la pestaña: los
-  bloques se cargan al abrir el POS.</li>
+<li style="margin-bottom:7px;">Los cambios se ven en el POS después de volver a entrar a la sesión desde el backend (<em>Continuar
+  vendiendo</em> / <em>Abrir caja</em>): los bloques y los ajustes de la tienda se cargan al abrir el POS.</li>
 <li style="margin-bottom:7px;">Los bloques archivados no se cargan en el POS.</li>
 </ul>
 <h2>Uso</h2>
@@ -127,9 +169,12 @@ QR de propina cuya leyenda usa <code style="background:#f3f4f6;border:1px solid 
   <em>Configuración</em>.</li>
 <li style="margin-bottom:7px;"><strong>Sale el texto en lugar del código.</strong> El código no se pudo generar (sin conexión con el
   servidor). Al recuperar la conexión, la siguiente impresión vuelve a intentarlo.</li>
-<li style="margin-bottom:7px;"><strong>Un bloque archivado no aparece en la lista de la tienda.</strong> La lista del formulario de la tienda
-  solo muestra los activos; para reactivarlo, usar el menú <em>Ticket – Información adicional</em> con el
-  filtro <em>Archivado</em>.</li>
+<li style="margin-bottom:7px;"><strong>Un bloque archivado no aparece en la lista de la tienda.</strong> Para reactivarlo, usar el menú
+  <em>Ticket – Información adicional</em> con el filtro <em>Archivado</em>.</li>
+<li style="margin-bottom:7px;"><strong>El QR se ve chico o no se lee.</strong> Subir <strong>Tamaño del QR (% del ancho)</strong> del bloque (45–60 % en 80
+  mm). Si la URL es muy larga, el código tiene muchos puntos y conviene acortarla.</li>
+<li style="margin-bottom:7px;"><strong>El ticket sale muy largo.</strong> Bajar <strong>Pie de página (%)</strong> y <strong>Encabezado (%)</strong> en <em>Ajustes ›
+  Facturas y recibos</em> (por ejemplo 70 %) y marcar <strong>Interlineado compacto</strong>.</li>
 </ul>
 <h2>Limitaciones y pendientes</h2>
 <div class="lc-warn"><h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Limitaciones conocidas</h2>
@@ -139,9 +184,6 @@ QR de propina cuya leyenda usa <code style="background:#f3f4f6;border:1px solid 
   captura de uso se ve así.</li>
 <li style="margin-bottom:7px;"><strong>Recibo básico.</strong> Los bloques <em>Antes del pie</em> se insertan junto a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">div.before-footer</code>, que en la
   plantilla de Odoo 19 está dentro de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">t-if="!props.basic_receipt"</code>; en un recibo básico no salen.</li>
-<li style="margin-bottom:7px;"><strong>Bloques archivados en el formulario de la tienda.</strong> El campo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">custom_receipt_block_ids</code> lleva
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">context="{'active_test': False}"</code>, pero la lista embebida solo muestra los activos. Se ven y se
-  reactivan desde el menú global o desde <em>Configurar bloques</em>.</li>
 <li style="margin-bottom:7px;"><strong>El contador de Ajustes cuenta solo los activos</strong>, aunque la etiqueta dice <em>Bloques
   configurados</em>.</li>
 <li style="margin-bottom:7px;">La frecuencia ya no se reinicia en cada sesión de caja: en Odoo 19 <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sequence_number</code> lo asigna
@@ -160,11 +202,21 @@ QR de propina cuya leyenda usa <code style="background:#f3f4f6;border:1px solid 
   (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">POS_LOADED_FIELDS</code>).</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_session.py</code>: agrega el modelo en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">_load_pos_data_models()</code>. El dominio de carga solo
   trae los bloques activos de la tienda de la sesión.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_config.py</code>: el One2many <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">custom_receipt_block_ids</code> y la acción que abre los bloques de
-  una tienda.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/res_config_settings.py</code>: el contador y el botón de <em>Ajustes</em>.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">views/</code>: la sección en el formulario de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.config</code>, la opción en <em>Ajustes › Recibos y
-  facturas</em>, las listas, el formulario, la búsqueda y el menú global.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_config.py</code>: el One2many <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">custom_receipt_block_ids</code>, la acción que abre los bloques de
+  una tienda y los tamaños del encabezado y del pie (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ptc_receipt_header_size</code>,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ptc_receipt_footer_size</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ptc_receipt_compact_text</code>).</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/res_config_settings.py</code>: el contador, el botón de <em>Ajustes</em> y los related <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ptc_*</code>.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">views/</code>: las opciones en <em>Ajustes › Facturas y recibos</em>, las listas, el formulario, la búsqueda y
+  el menú global.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/screens/receipt_screen/receipt/receipt_header/receipt_header.xml</code> y
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">order_receipt.xml</code>: xpath <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">position="attributes"</code> sobre el texto de encabezado y de pie del core;
+  agregan la clase <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">o_ptc_receipt_header</code> / <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">o_ptc_receipt_footer</code> y el tamaño como estilo. Con 100 %
+  y sin compactar el estilo es el del core.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.2.0/</code>: el pre-migrate convierte el ancho en px de los QR al % equivalente
+  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ancho / 5</code>, 150 px → 30 %, acotado a 15–100) antes de que el ORM cree la columna con su default;
+  el post-migrate marca <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.config.last_data_change</code> para que cada caja descarte su copia local y
+  recargue los valores nuevos (el POS solo pide los registros con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">write_date</code> posterior a su
+  última carga, y estos valores se escriben sin tocarlo).</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">security/</code>: permisos por grupo y regla multicompañía sobre el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">company_id</code> heredado de la tienda.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/utils/receipt_block_utils.js</code>: URLs de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">/report/barcode</code>, payloads de WiFi, vCard,
   WhatsApp y reseña, marcadores y texto de respaldo.</li>

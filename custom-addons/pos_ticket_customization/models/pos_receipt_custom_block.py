@@ -18,11 +18,24 @@ SIZELESS_TYPES = ('separator', 'text', 'legal_text')
 # ancho, así que nada por encima de eso aporta resolución real.
 MAX_CODE_SIDE = 1000
 
+# Tipos que dibujan un código QR. Su tamaño se configura en % del ancho del ticket
+# (`qr_size_percent`) y no en píxeles: así el QR ocupa la misma fracción del papel
+# en 58 mm y en 80 mm, y `barcode_width`/`barcode_height` dejan de usarse.
+QR_TYPES = ('url_qr', 'qr_text', 'review_qr', 'whatsapp_qr', 'wifi_qr', 'vcard_qr', 'payment_qr')
+
+# Rangos admitidos para los tamaños relativos. Por debajo del 15 % un QR con una
+# URL larga ya no lo lee la cámara de un móvil; el 100 % es todo el ancho del papel.
+QR_SIZE_PERCENT_MIN = 15
+QR_SIZE_PERCENT_MAX = 100
+TEXT_SIZE_PERCENT_MIN = 50
+TEXT_SIZE_PERCENT_MAX = 150
+
 # Campos que se envían al frontend del POS. Se declara aquí (y no en pos_session)
 # para que el modelo sea la única fuente de verdad de su propio contrato con el POS.
 POS_LOADED_FIELDS = [
     'sequence', 'block_type', 'position', 'alignment', 'label', 'content',
     'barcode_type', 'barcode_width', 'barcode_height', 'barcode_humanreadable',
+    'qr_size_percent', 'text_size_percent',
     'image', 'date_start', 'date_stop', 'min_amount', 'frequency', 'frequency_offset',
     'wa_number', 'wa_message',
     'wifi_ssid', 'wifi_password', 'wifi_security', 'wifi_hidden',
@@ -158,9 +171,22 @@ class PosReceiptCustomBlock(models.Model):
              'código. Al imprimir manda el ancho: el alto se ajusta solo para no '
              'deformar la imagen.',
     )
+    qr_size_percent = fields.Integer(
+        string='Tamaño del QR (% del ancho)',
+        default=30,
+        help='Ancho del código QR como porcentaje del ancho del ticket, entre 15 y 100. '
+             'Con 30 el QR ocupa casi un tercio del papel, tanto en 58 mm como en 80 mm.',
+    )
     barcode_humanreadable = fields.Boolean(
         string='Mostrar valor',
         help='Imprime el valor legible debajo de las barras. No aplica a los códigos QR.',
+    )
+
+    text_size_percent = fields.Integer(
+        string='Tamaño del texto (%)',
+        default=100,
+        help='Tamaño de la leyenda y del texto del bloque, en % del tamaño de letra normal '
+             'del ticket (entre 50 y 150). El texto legal se imprime al 75 % de este tamaño.',
     )
 
     # `Image` en vez de `Binary`: recorta al escribir. El binario viaja entero en la
@@ -231,7 +257,13 @@ class PosReceiptCustomBlock(models.Model):
 
     @api.onchange('block_type')
     def _onchange_block_type(self):
-        """Ajusta el tamaño por defecto: los QR son cuadrados, los lineales apaisados."""
+        """Ajusta el tamaño por defecto según el tipo.
+
+        Los códigos de barras son apaisados (300 × 60 px). Las imágenes conservan el
+        ancho en px por defecto. Los QR usan `qr_size_percent`; sus px se dejan en
+        el valor por defecto para que, si el bloque se cambia luego a código de
+        barras o imagen, no arrastre un tamaño heredado de otro tipo.
+        """
         for block in self:
             if block.block_type == 'barcode':
                 block.barcode_width = 300
@@ -239,6 +271,8 @@ class PosReceiptCustomBlock(models.Model):
             else:
                 block.barcode_width = 150
                 block.barcode_height = 150
+            if block.block_type in QR_TYPES and not block.qr_size_percent:
+                block.qr_size_percent = 30
 
     # ------------------------------------------------------------- constraints
     @api.constrains('block_type', 'content', 'image', 'wa_number', 'wifi_ssid', 'vcard_name')
@@ -298,7 +332,9 @@ class PosReceiptCustomBlock(models.Model):
     @api.constrains('block_type', 'barcode_width', 'barcode_height')
     def _check_barcode_size(self):
         for block in self:
-            if block.block_type in SIZELESS_TYPES:
+            # Los QR se dimensionan con `qr_size_percent` (ver `_check_qr_size`):
+            # sus px ya no se usan, así que no se validan.
+            if block.block_type in SIZELESS_TYPES or block.block_type in QR_TYPES:
                 continue
             if block.barcode_width <= 0 or block.barcode_height <= 0:
                 raise ValidationError(_('El ancho y el alto del código deben ser mayores que cero.'))
@@ -308,4 +344,24 @@ class PosReceiptCustomBlock(models.Model):
                     'tamaño el servidor no genera el código y el ticket sale con la imagen '
                     'rota. Para impresión térmica lo recomendable son 120-200 px.',
                     max=MAX_CODE_SIDE,
+                ))
+
+    @api.constrains('block_type', 'qr_size_percent')
+    def _check_qr_size(self):
+        for block in self:
+            if block.block_type not in QR_TYPES:
+                continue
+            if not QR_SIZE_PERCENT_MIN <= block.qr_size_percent <= QR_SIZE_PERCENT_MAX:
+                raise ValidationError(_(
+                    'El tamaño del QR debe estar entre %(min)s %% y %(max)s %% del ancho del ticket.',
+                    min=QR_SIZE_PERCENT_MIN, max=QR_SIZE_PERCENT_MAX,
+                ))
+
+    @api.constrains('text_size_percent')
+    def _check_text_size(self):
+        for block in self:
+            if not TEXT_SIZE_PERCENT_MIN <= block.text_size_percent <= TEXT_SIZE_PERCENT_MAX:
+                raise ValidationError(_(
+                    'El tamaño del texto del bloque debe estar entre %(min)s %% y %(max)s %%.',
+                    min=TEXT_SIZE_PERCENT_MIN, max=TEXT_SIZE_PERCENT_MAX,
                 ))

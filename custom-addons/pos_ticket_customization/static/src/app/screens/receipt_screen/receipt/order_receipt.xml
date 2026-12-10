@@ -8,7 +8,13 @@
     -->
     <t t-name="pos_ticket_customization.CustomReceiptBlocks">
         <t t-foreach="blocks or []" t-as="block" t-key="block.id">
-            <div class="o_ptc_block" t-attf-class="o_ptc_align_{{block.alignment}}">
+            <!--
+                `font-size` en el contenedor: escala la leyenda, el texto y el texto
+                de respaldo del bloque a la vez, y el `.o_ptc_legal` (75 %) queda
+                relativo a ese tamaño. Con 100 no se escribe ningún estilo.
+            -->
+            <div class="o_ptc_block" t-attf-class="o_ptc_align_{{block.alignment}}"
+                 t-att-style="block.textSizePercent and block.textSizePercent !== 100 ? 'font-size: ' + block.textSizePercent + '%' : undefined">
 
                 <t t-if="block.type === 'separator'">
                     <div class="o_ptc_separator"/>
@@ -32,11 +38,17 @@
                         roto y se muestra el texto de respaldo. Al imprimir no hace
                         falta, porque `resolveCustomReceiptBlockImages()` ya ha dejado
                         `imgSrc` a `null` en ese caso.
+
+                        Los QR llevan además el ancho en % del ticket (`sizePercent`) como
+                        estilo: el atributo `width` en px se mantiene para que el
+                        navegador conozca el tamaño antes de cargar la imagen, y el
+                        estilo, que manda sobre el atributo, la ajusta al papel.
                     -->
                     <t t-if="block.imgSrc">
                         <img class="o_ptc_code"
                              t-att-src="block.imgSrc"
                              t-att-width="block.width"
+                             t-att-style="block.sizePercent ? 'width: ' + block.sizePercent + '%' : undefined"
                              t-on-error="(ev) => ev.target.parentElement.classList.add('o_ptc_code_failed')"
                              alt=""/>
                         <div t-if="block.fallbackText"
@@ -75,6 +87,18 @@
             <t t-call="pos_ticket_customization.CustomReceiptBlocks">
                 <t t-set="blocks" t-value="customReceiptBlocks?.before_footer"/>
             </t>
+        </xpath>
+
+        <!--
+            Tamaño e interlineado del pie configurable (`receipt_footer`), por caja.
+            Mismo criterio que en el encabezado (ver `receipt_header.xml`): se
+            conservan las clases del core y el `white-space:pre-line`, y con 100 %
+            sin compactar el estilo resultante es el del core.
+        -->
+        <xpath expr="//div[@t-if='order.config.receipt_footer']" position="attributes">
+            <attribute name="class" add="o_ptc_receipt_footer" separator=" "/>
+            <attribute name="style"/>
+            <attribute name="t-attf-style">white-space:pre-line{{ order.config.ptc_receipt_footer_size and order.config.ptc_receipt_footer_size !== 100 ? '; font-size: ' + order.config.ptc_receipt_footer_size + '%' : '' }}{{ order.config.ptc_receipt_compact_text ? '; line-height: 1.15' : '' }}</attribute>
         </xpath>
 
         <!-- Final del ticket: después del pie y de los comprobantes del datáfono. -->

@@ -44,6 +44,9 @@ QR de propina cuya leyenda usa `{order_name}` y un texto legal.
   *Configuración*.
 - **Sale el texto en lugar del código.** El código no se pudo generar (sin conexión con el
   servidor). Al recuperar la conexión, la siguiente impresión vuelve a intentarlo.
-- **Un bloque archivado no aparece en la lista de la tienda.** La lista del formulario de la tienda
-  solo muestra los activos; para reactivarlo, usar el menú *Ticket – Información adicional* con el
-  filtro *Archivado*.
+- **Un bloque archivado no aparece en la lista de la tienda.** Para reactivarlo, usar el menú
+  *Ticket – Información adicional* con el filtro *Archivado*.
+- **El QR se ve chico o no se lee.** Subir **Tamaño del QR (% del ancho)** del bloque (45–60 % en 80
+  mm). Si la URL es muy larga, el código tiene muchos puntos y conviene acortarla.
+- **El ticket sale muy largo.** Bajar **Pie de página (%)** y **Encabezado (%)** en *Ajustes ›
+  Facturas y recibos* (por ejemplo 70 %) y marcar **Interlineado compacto**.
