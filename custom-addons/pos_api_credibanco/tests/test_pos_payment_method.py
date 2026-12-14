@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests.common import TransactionCase, tagged
@@ -135,6 +136,40 @@ class TestPosApiCredibanco(TransactionCase):
         self.assertGreater(self.payment_method.credibanco_timeout, 0)
         self.assertLessEqual(self.payment_method.credibanco_timeout, 300)
 
+    def test_timeout_below_the_bridge_is_refused(self):
+        """MOD-6/M-10: el navegador tiene que ser el último en rendirse."""
+        with self.assertRaises(ValidationError):
+            self.payment_method.credibanco_timeout = 159
+        # R-14: el puente puede tardar 60 + 90 s; el mínimo es eso más margen.
+        self.payment_method.credibanco_timeout = 160
+
+    def test_terminal_name_must_fit_the_protocol(self):
+        """MOD-8/M-2: sin guion bajo (el puente usa _ como delimitador) y
+        hasta 12 caracteres."""
+        with self.assertRaises(ValidationError):
+            self.payment_method.pos_payment_terminal_name = "data_f001"
+        with self.assertRaises(ValidationError):
+            self.payment_method.pos_payment_terminal_name = "dataf0000000001"
+        self.payment_method.pos_payment_terminal_name = "dataf0000000"
+
+    def test_terminal_settings_are_revalidated_on_edit(self):
+        """5.4: editar un parámetro revalida el resto (el host vacío falla)."""
+        with self.assertRaises(ValidationError):
+            self.payment_method.pos_ip_host = False
+
+    def test_pos_users_cannot_write_the_terminal_settings(self):
+        """ACL 1,0,0,0: el navegador solo lee la configuración del método."""
+        pos_user = self.env["res.users"].create({
+            "name": "Cajero Credibanco",
+            "login": "cajero_credibanco",
+            "group_ids": [(6, 0, [
+                self.env.ref("base.group_user").id,
+                self.env.ref("point_of_sale.group_pos_user").id,
+            ])],
+        })
+        with self.assertRaises(AccessError):
+            self.payment_method.with_user(pos_user).credibanco_timeout = 170
+
     # ------------------------------------------------------------------
     # What the interface loads
     # ------------------------------------------------------------------
@@ -144,13 +179,21 @@ class TestPosApiCredibanco(TransactionCase):
         "pos_ip_host",
         "pos_websocket_port",
         "credibanco_timeout",
+        "credibanco_auto_recovery",
     )
+    # MOD-3 / R-2: la pendiente vive en pos.credibanco.pending y se consulta
+    # por RPC antes de cada cobro; no viaja con el método.
 
     def test_terminal_fields_are_loaded_for_the_pos(self):
         fields = self.payment_method._load_pos_data_fields(self.config)
 
         for field in self.TERMINAL_FIELDS:
             self.assertIn(field, fields)
+
+    def test_auto_recovery_is_off_by_default(self):
+        """Hasta que Credibanco confirme la función 00, la venta incierta va a la
+        conciliación guiada."""
+        self.assertFalse(self.payment_method.credibanco_auto_recovery)
 
     def test_loading_twice_does_not_duplicate_fields(self):
         first = self.payment_method._load_pos_data_fields(self.config)
@@ -287,11 +330,241 @@ class TestPosApiCredibanco(TransactionCase):
         }
         self.assertEqual(values.get("Código de autorización"), "M777")
 
-    def test_pending_sale_is_stored_for_the_recovery_flow(self):
+    def test_pending_sale_is_stored_on_the_line(self):
         """The interface keeps the unreconciled sale on the line, for after a reload."""
         payment = self._payment(credibanco_pending_sale=json.dumps(self._answer()))
 
         self.assertEqual(json.loads(payment.credibanco_pending_sale)["40"], "25000")
+
+    # ------------------------------------------------------------------
+    # MOD-3 / C-2: la venta pendiente por terminal (pos.credibanco.pending)
+    # ------------------------------------------------------------------
+
+    def test_pending_round_trip_through_the_rpc(self):
+        positions = "01,1000,0,0,CAJA01,TRX001,0,0,PRUEBAS,0,0C"
+        result = self.payment_method.credibanco_set_pending(
+            positions, 1000, "order-uuid-1"
+        )
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["pending_at"])
+
+        pending = self.payment_method.credibanco_get_pending()
+        self.assertEqual(pending["sale"], positions)
+        self.assertEqual(pending["amount"], 1000)
+        self.assertEqual(pending["order_uuid"], "order-uuid-1")
+        self.assertTrue(pending["at"])
+
+        self.payment_method.credibanco_clear_pending()
+        self.assertFalse(self.payment_method.credibanco_get_pending())
+        self.assertFalse(self.payment_method.credibanco_pending_ids)
+
+    def test_pending_works_with_an_open_session(self):
+        """R-2: el caso real. El núcleo prohíbe escribir un método de pago con
+        una sesión abierta, así que la pendiente no puede vivir en el método."""
+        session = self.env["pos.session"].create({"config_id": self.config.id})
+        session.action_pos_session_open()
+        self.assertTrue(self.payment_method.open_session_ids)
+
+        result = self.payment_method.credibanco_set_pending("{}", 500, "uuid-open")
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            self.payment_method.credibanco_get_pending()["order_uuid"], "uuid-open"
+        )
+        self.payment_method.credibanco_clear_pending("uuid-open")
+        self.assertFalse(self.payment_method.credibanco_get_pending())
+
+    def test_pending_of_another_order_blocks_the_terminal(self):
+        """R-13: una segunda pestaña no puede pisar la pendiente de otro pedido."""
+        self.payment_method.credibanco_set_pending("{}", 1000, "uuid-a")
+        result = self.payment_method.credibanco_set_pending("{}", 2000, "uuid-b")
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["pending"]["order_uuid"], "uuid-a")
+        self.assertEqual(self.payment_method.credibanco_get_pending()["amount"], 1000)
+
+    def test_pending_of_the_same_order_is_replaced(self):
+        """Un reenvío del mismo pedido reemplaza su propia pendiente."""
+        self.payment_method.credibanco_set_pending("{}", 1000, "uuid-a")
+        result = self.payment_method.credibanco_set_pending("{}", 1500, "uuid-a")
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(len(self.payment_method.credibanco_pending_ids), 1)
+        self.assertEqual(self.payment_method.credibanco_get_pending()["amount"], 1500)
+
+    def test_pending_registered_concurrently_is_refused_not_raised(self):
+        """A1/R-13: si otra pestaña crea la pendiente al mismo tiempo, el UNIQUE
+        la rechaza y el RPC responde «ocupado» en vez de un error que el POS
+        tomaría como «no se sabe»."""
+        self.payment_method.credibanco_set_pending("{}", 1000, "uuid-a")
+        Pending = type(self.env["pos.credibanco.pending"])
+        # La fila de la otra pestaña no es visible en esta transacción.
+        with patch.object(Pending, "search", lambda self, *a, **k: self.browse()):
+            result = self.payment_method.credibanco_set_pending("{}", 2000, "uuid-b")
+
+        self.assertEqual(result, {"ok": False, "pending": {}})
+        self.assertEqual(self.payment_method.credibanco_get_pending()["amount"], 1000)
+
+    def test_pending_locked_by_another_transaction_is_refused(self):
+        """A1: con la fila bloqueada por otra transacción no se espera ni se
+        lanza un error: se responde «ocupado»."""
+        self.payment_method.credibanco_set_pending("{}", 1000, "uuid-a")
+        Pending = type(self.env["pos.credibanco.pending"])
+        with patch.object(
+            Pending, "try_lock_for_update", lambda self, **k: self.browse()
+        ):
+            result = self.payment_method.credibanco_set_pending("{}", 1500, "uuid-a")
+
+        self.assertEqual(result, {"ok": False, "pending": {}})
+        self.assertEqual(self.payment_method.credibanco_get_pending()["amount"], 1000)
+
+    def test_clear_with_an_order_only_frees_that_order(self):
+        """Una pestaña que termina tarde no libera la pendiente de otro pedido."""
+        self.payment_method.credibanco_set_pending("{}", 1000, "uuid-a")
+        self.payment_method.credibanco_clear_pending("uuid-b")
+
+        self.assertEqual(
+            self.payment_method.credibanco_get_pending()["order_uuid"], "uuid-a"
+        )
+
+    def test_pos_users_can_not_write_the_pending_directly(self):
+        """El usuario del POS solo lee la pendiente: la escriben los RPC."""
+        pos_user = self.env["res.users"].create({
+            "name": "Cajero Directo",
+            "login": "cajero_directo",
+            "group_ids": [(6, 0, [
+                self.env.ref("base.group_user").id,
+                self.env.ref("point_of_sale.group_pos_user").id,
+            ])],
+        })
+        with self.assertRaises(AccessError):
+            self.env["pos.credibanco.pending"].with_user(pos_user).create({
+                "payment_method_id": self.payment_method.id,
+                "positions": "{}",
+            })
+        result = self.payment_method.with_user(pos_user).credibanco_set_pending(
+            "{}", 1, "uuid-rpc"
+        )
+        self.assertTrue(result["ok"])
+
+    def test_pending_is_guarded_for_users_without_the_pos_group(self):
+        office = self.env["res.users"].create({
+            "name": "Oficina Sin POS",
+            "login": "oficina_sin_pos",
+            "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+        })
+        with self.assertRaises(AccessError):
+            self.payment_method.with_user(office).credibanco_set_pending(
+                "01,1,0,0,C,T,0,0,P,0,0C", 1, "u"
+            )
+
+    def test_pending_is_refused_on_a_method_without_the_terminal(self):
+        plain = self.env["pos.payment.method"].create({
+            "name": "Sin terminal Pendiente",
+            "journal_id": self.bank_journal.id,
+        })
+        pos_user = self.env["res.users"].create({
+            "name": "Cajero Pendiente",
+            "login": "cajero_pendiente",
+            "group_ids": [(6, 0, [
+                self.env.ref("base.group_user").id,
+                self.env.ref("point_of_sale.group_pos_user").id,
+            ])],
+        })
+        with self.assertRaises(UserError):
+            plain.with_user(pos_user).credibanco_set_pending(
+                "01,1,0,0,C,T,0,0,P,0,0C", 1, "u"
+            )
+
+    # ------------------------------------------------------------------
+    # MOD-3: auditoría de la conciliación
+    # ------------------------------------------------------------------
+
+    def test_stamp_reconciliation_records_the_user_and_the_note(self):
+        payment = self._payment()
+        payment.credibanco_stamp_reconciliation(
+            "Venta encontrada en F1 Consulta", manual=True
+        )
+
+        self.assertEqual(payment.credibanco_reconciliation, "manual")
+        self.assertEqual(payment.credibanco_reconciled_by, self.env.user)
+        self.assertTrue(payment.credibanco_reconciled_at)
+        self.assertEqual(
+            payment.credibanco_reconciliation_note,
+            "Venta encontrada en F1 Consulta",
+        )
+
+    def test_stamp_records_the_cashier_who_confirmed(self):
+        """R-9: con pos_hr los empleados comparten el usuario de la sesión; el
+        responsable es el cajero conectado en la caja."""
+        payment = self._payment()
+        payment.credibanco_stamp_reconciliation(
+            "La compra aparece APROBADA", manual=True, cashier="Ana Cajera"
+        )
+        self.assertEqual(payment.credibanco_reconciled_cashier, "Ana Cajera")
+
+    def test_stamp_is_refused_on_a_closed_session(self):
+        """R-12: un pago de una sesión cerrada ya es contabilidad."""
+        payment = self._payment()
+        payment.session_id.state = "closed"
+        with self.assertRaises(UserError):
+            payment.credibanco_stamp_reconciliation("nota", manual=True)
+
+    def test_audit_fields_are_not_taken_from_the_order_sync(self):
+        """R-11: quién y cuándo solo los pone el sello del servidor."""
+        payment = self._payment(
+            credibanco_reconciled_by=self.env.ref("base.user_root").id,
+            credibanco_reconciled_cashier="Inventado",
+        )
+        self.assertFalse(payment.credibanco_reconciled_by)
+        self.assertFalse(payment.credibanco_reconciled_cashier)
+        payment.write({"credibanco_reconciled_cashier": "Otro"})
+        self.assertFalse(payment.credibanco_reconciled_cashier)
+
+    def test_stamp_without_manual_keeps_the_terminal_origin(self):
+        payment = self._payment()
+        payment.credibanco_stamp_reconciliation("")
+
+        self.assertEqual(payment.credibanco_reconciliation, "terminal")
+        self.assertFalse(payment.credibanco_reconciliation_note)
+
+    def test_reconciliation_origin_is_not_set_on_other_payments(self):
+        """M-5: sin default, un pago sin respuesta del datáfono queda vacío."""
+        payment = self._payment()
+        self.assertFalse(payment.credibanco_reconciliation)
+
+    def test_terminal_answer_sets_the_terminal_origin(self):
+        payment = self._payment()
+        payment.write({"credibanco_response": json.dumps({"0": "00", "1": "123456"})})
+        self.assertEqual(payment.credibanco_reconciliation, "terminal")
+
+    def test_sync_can_not_downgrade_a_manual_reconciliation(self):
+        """B-7: la sincronización del pedido solo puede marcar «manual»."""
+        payment = self._payment()
+        payment.credibanco_stamp_reconciliation("nota", manual=True)
+        payment.write({"credibanco_reconciliation": "terminal"})
+        self.assertEqual(payment.credibanco_reconciliation, "manual")
+        payment.write({"credibanco_reconciliation": False})
+        self.assertEqual(payment.credibanco_reconciliation, "manual")
+
+    def test_stamp_is_refused_for_users_without_the_pos_group(self):
+        payment = self._payment()
+        office = self.env["res.users"].create({
+            "name": "Oficina Sin POS 2",
+            "login": "oficina_sin_pos_2",
+            "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
+        })
+        with self.assertRaises(AccessError):
+            payment.with_user(office).credibanco_stamp_reconciliation("nota")
+
+    def test_stamp_is_refused_for_a_non_credibanco_payment(self):
+        plain = self.env["pos.payment.method"].create({
+            "name": "Sin terminal Conciliacion",
+            "journal_id": self.bank_journal.id,
+        })
+        self.config.payment_method_ids = [(4, plain.id)]
+        payment = self._payment(payment_method_id=plain.id)
+        with self.assertRaises(UserError):
+            payment.credibanco_stamp_reconciliation("nota")
 
     # ------------------------------------------------------------------
     # Cash register number (position 42)
@@ -314,65 +587,11 @@ class TestPosApiCredibanco(TransactionCase):
             "credibanco_cash_register", self.env["pos.payment"]._fields
         )
 
-    # ------------------------------------------------------------------
-    # Transaction numbers (position 53)
-    # ------------------------------------------------------------------
-
-    def test_reserved_numbers_are_unique_and_never_reused(self):
-        first = self.payment_method.reserve_credibanco_transaction_numbers(5)
-        second = self.payment_method.reserve_credibanco_transaction_numbers(5)
-
-        self.assertEqual(len(first), 5)
-        self.assertEqual(len(set(first + second)), 10, "no number may repeat")
-        self.assertEqual(first[0][-6:], first[0][-6:].zfill(6), "stable width")
-
-    def test_numbers_are_unique_within_a_method_and_may_repeat_across_methods(self):
-        """Each payment method reserves its own numbering.
-
-        The terminal looks a sale up by (42, 53), and 42 is composed as
-        sessionId+cashierId so two sessions never share it; the numbers are
-        scoped per method (which is what ties them to a browser's reserved
-        block).  Reusing a number across different methods is harmless.
-        """
-        other = self.env["pos.payment.method"].create(
-            self._method_vals(name="Credibanco Otra Caja")
-        )
-
-        first_calls = (
-            self.payment_method.reserve_credibanco_transaction_numbers(3)
-            + self.payment_method.reserve_credibanco_transaction_numbers(3)
-        )
-
-        self.assertEqual(len(set(first_calls)), 6, "a register must never repeat")
-        self.assertTrue(
-            set(other.reserve_credibanco_transaction_numbers(2)) & set(first_calls),
-            "a different register may restart its own numbering",
-        )
-
-    def test_reserve_refuses_a_method_without_a_credibanco_terminal(self):
-        plain = self.env["pos.payment.method"].create({
-            "name": "Sin terminal",
-            "journal_id": self.bank_journal.id,
-        })
-
-        with self.assertRaises(UserError):
-            plain.reserve_credibanco_transaction_numbers(3)
-
-    def test_reserve_requires_a_pos_user(self):
-        office_user = self.env["res.users"].create({
-            "name": "Office Worker Reserva",
-            "login": "office_reserva",
-            "group_ids": [(6, 0, [self.env.ref("base.group_user").id])],
-        })
-
-        with self.assertRaises(AccessError):
-            self.payment_method.with_user(office_user).reserve_credibanco_transaction_numbers(3)
-
     def test_timeout_outlives_the_bridge_own_limit(self):
-        """tef.ini: SHORT_TIMEOUT 30 s (device's first message) + LONG_TIMEOUT
+        """tef.ini: SHORT_TIMEOUT 60 s (device's first message) + LONG_TIMEOUT
         90 s (customer). The POS must not give up first: with 100 s it left as
         "pending" a sale the terminal was still processing."""
-        self.assertGreater(self.payment_method.credibanco_timeout, 30 + 90)
+        self.assertGreater(self.payment_method.credibanco_timeout, 60 + 90)
 
     def test_migration_raises_timeouts_shorter_than_the_bridge(self):
         import importlib.util
@@ -415,6 +634,56 @@ class TestPosApiCredibanco(TransactionCase):
         self.assertEqual(old_default.credibanco_timeout, 150)
         self.assertEqual(too_short.credibanco_timeout, 150, "shorter than the bridge: raised")
         self.assertEqual(longer.credibanco_timeout, 200, "a longer value set on purpose is kept")
+        self.assertEqual(not_credibanco.credibanco_timeout, 100, "only Credibanco terminals")
+
+    def test_migration_19_0_1_1_0_raises_timeouts_to_the_new_default(self):
+        """MOD-6/M-10: lo que quedó en 150 (o menos) sube a 160; lo mayor se
+        conserva y los no-Credibanco no se tocan."""
+        import importlib.util
+
+        from odoo.tools.misc import file_path
+
+        spec = importlib.util.spec_from_file_location(
+            "credibanco_post_migration_19_0_1_1_0",
+            file_path("pos_api_credibanco/migrations/19.0.1.1.0/post-migration.py"),
+        )
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        old_default = self.payment_method
+        too_short = self.env["pos.payment.method"].create(
+            self._method_vals(name="Credibanco Corto 160")
+        )
+        longer = self.env["pos.payment.method"].create(
+            self._method_vals(name="Credibanco Largo 160")
+        )
+        not_set = self.env["pos.payment.method"].create(
+            self._method_vals(name="Credibanco Sin Espera")
+        )
+        not_credibanco = self.env["pos.payment.method"].create({
+            "name": "Banco sin terminal 160",
+            "journal_id": self.bank_journal.id,
+        })
+        for method, seconds in (
+            (old_default, 150),
+            (too_short, 120),
+            (longer, 200),
+            (not_set, None),
+            (not_credibanco, 100),
+        ):
+            self.env.cr.execute(
+                "UPDATE pos_payment_method SET credibanco_timeout = %s WHERE id = %s",
+                (seconds, method.id),
+            )
+
+        migration.migrate(self.env.cr, "19.0.1.0.5")
+        methods = old_default | too_short | longer | not_set | not_credibanco
+        methods.invalidate_recordset(["credibanco_timeout"])
+
+        self.assertEqual(old_default.credibanco_timeout, 160)
+        self.assertEqual(too_short.credibanco_timeout, 160, "shorter than the bridge: raised")
+        self.assertEqual(longer.credibanco_timeout, 200, "a longer value set on purpose is kept")
+        self.assertEqual(not_set.credibanco_timeout, 160, "NULL is a leftover too")
         self.assertEqual(not_credibanco.credibanco_timeout, 100, "only Credibanco terminals")
 
     def test_neutralized_database_can_not_reach_a_terminal(self):
@@ -661,6 +930,10 @@ class TestCredibancoTaxMap(TransactionCase):
         stored value instead of adding a translation, which would make this test
         prove nothing.
         """
+        # env.lang rejects an inactive language, and a fresh test database only
+        # ships en_US enabled (es_419 is active in the working database because
+        # of the localization, not on a new one).
+        self.env["res.lang"]._activate_lang("es_419")
         self.env.cr.execute(
             "UPDATE account_tax_group SET name = %s::jsonb WHERE id = %s",
             (

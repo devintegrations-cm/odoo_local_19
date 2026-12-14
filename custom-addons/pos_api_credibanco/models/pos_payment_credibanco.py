@@ -5,6 +5,7 @@ from odoo import fields, models, tools
 # Positions in the terminal answer that the flow depends on.
 APPROVAL_CODE_POSITION = "1"
 TRANSACTION_ID_POSITION = "2"
+FRANCHISE_POSITION = "49"
 
 _DATA_FILE = "pos_api_credibanco/static/data/fields_credibanco.json"
 _FIELD_LABELS = None

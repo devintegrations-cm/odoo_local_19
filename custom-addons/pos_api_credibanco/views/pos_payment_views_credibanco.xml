@@ -13,12 +13,22 @@
             <sheet position="inside">
                 <group string="Información del datáfono">
                     <field name="credibanco_approval_number"/>
+                    <field name="credibanco_franchise"/>
                     <field name="credibanco_extra_info" readonly="1" nolabel="1" colspan="2">
                         <list>
                             <field name="credibancoField"/>
                             <field name="credibancoValue"/>
                         </list>
                     </field>
+                </group>
+                <!-- MOD-3: quién y cuándo concilió un pago incierto, y con qué
+                     opción. Solo se llena por la conciliación guiada. -->
+                <group string="Conciliación">
+                    <field name="credibanco_reconciliation"/>
+                    <field name="credibanco_reconciled_by"/>
+                    <field name="credibanco_reconciled_cashier"/>
+                    <field name="credibanco_reconciled_at"/>
+                    <field name="credibanco_reconciliation_note"/>
                 </group>
                 <div class="d-flex justify-content-end">
                     <button name="open_credibanco_extra_info_wizard"
@@ -28,6 +38,33 @@
                             groups="point_of_sale.group_pos_manager"/>
                 </div>
             </sheet>
+        </field>
+    </record>
+
+    <!-- MOD-4: la franquicia también en el reporte de pagos (lista). -->
+    <record id="view_pos_payment_list_credibanco_inherit" model="ir.ui.view">
+        <field name="name">pos.payment.list.credibanco.inherit</field>
+        <field name="model">pos.payment</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_payment_tree"/>
+        <field name="arch" type="xml">
+            <field name="payment_method_id" position="after">
+                <field name="credibanco_franchise" optional="show"/>
+            </field>
+        </field>
+    </record>
+
+    <!-- MOD-3: los pagos conciliados sin respuesta del datáfono, para revisar
+         el dinero que se registró a mano. -->
+    <record id="view_pos_payment_search_credibanco_inherit" model="ir.ui.view">
+        <field name="name">pos.payment.search.credibanco.inherit</field>
+        <field name="model">pos.payment</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_payment_search"/>
+        <field name="arch" type="xml">
+            <field name="pos_order_id" position="after">
+                <filter name="credibanco_manual_reconciliation"
+                        string="Conciliados manualmente"
+                        domain="[('credibanco_reconciliation', '=', 'manual')]"/>
+            </field>
         </field>
     </record>
 </odoo>

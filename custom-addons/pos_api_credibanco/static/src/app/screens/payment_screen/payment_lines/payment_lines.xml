@@ -9,7 +9,8 @@
                 <t t-esc="this.getSendButtonLabel(line)"/>
             </div>
         </xpath>
-        <xpath expr="//t[@t-elif=&quot;line.payment_status == 'retry'&quot;]/div[hasclass('send_payment_request')]" position="replace">            <div class="button send_payment_request highlight text-bg-primary"
+        <xpath expr="//t[@t-elif=&quot;line.payment_status == 'retry'&quot;]/div[hasclass('send_payment_request')]" position="replace">
+            <div class="button send_payment_request highlight text-bg-primary"
                  role="button"
                  title="Send Payment Request"
                  t-on-click="() => this.props.sendPaymentRequest(line)">

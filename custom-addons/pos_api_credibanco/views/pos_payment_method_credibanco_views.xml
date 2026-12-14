@@ -21,20 +21,32 @@
                            placeholder="p. ej. dataf001"
                            required="use_payment_terminal == 'credibanco'"/>
                     <field name="pos_ip_host"
-                           string="Host del datáfono"
+                           string="Host del puente"
                            placeholder="192.168.1.50"
                            required="use_payment_terminal == 'credibanco'"/>
                     <field name="pos_websocket_port"
                            string="Puerto"
                            required="use_payment_terminal == 'credibanco'"/>
-                    <div class="w-100 text-muted">
-                        El número de caja (posición 42 del protocolo) no se
-                        configura: se compone al cobrar como id de sesión + id de
-                        cajero, igual que en la integración certificada de
-                        Odoo 17. Lo que el datáfono recibió queda guardado en
-                        cada pago para poder anularlo o recuperarlo.
+                    <div class="w-100 text-muted" colspan="2">
+                        El host es el del <b>puente</b> WebSocket, no el datáfono:
+                        su IP debe ser fija o tener una reserva DHCP, o el navegador
+                        no lo encontrará al cobrar. El número de caja (posición 42
+                        del protocolo) no se configura: se compone al cobrar como id
+                        de sesión + id de cajero, igual que en la integración
+                        certificada de Odoo 17. Lo que el datáfono recibió queda
+                        guardado en cada pago para poder anularlo o conciliarlo.
                     </div>
                     <field name="credibanco_timeout" string="Espera de respuesta (s)"/>
+                    <field name="credibanco_auto_recovery" string="Recuperación automática (función 00)"/>
+                    <div class="w-100 text-muted" colspan="2">
+                        Apagada, una venta sin respuesta final abre la conciliación
+                        guiada (F1 Consulta en el datáfono). Encendida, el POS pide
+                        primero la última transacción al datáfono y la registra si
+                        es una aprobación con la misma caja y el mismo monto; si no,
+                        abre la misma conciliación guiada. Actívela solo cuando
+                        Credibanco confirme que el datáfono responde la
+                        recuperación por TCP/IP.
+                    </div>
                 </group>
             </xpath>
         </field>

@@ -28,8 +28,9 @@ import {
     parseAnswer,
 } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 
-// Same as pos.payment.method.CREDIBANCO_TIMEOUT_DEFAULT, for a method without a value.
-const DEFAULT_TIMEOUT_MS = 150000;
+// Same as pos.payment.method.CREDIBANCO_TIMEOUT_DEFAULT, for a method without a
+// value (MOD-6: bridge 60 + 90 s plus 10 s of margin, so the browser outlives it).
+const DEFAULT_TIMEOUT_MS = 160000;
 
 export class CredibancoTransport {
     constructor() {

@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="pos_api_credibanco.CredibancoReconcilePopup">
+        <Dialog title="props.title" size="'md'">
+
+            <!-- Datos del envío: monto, caja (42), transacción (53) y hora. -->
+            <t t-if="state.step === 'options'">
+                <div class="mb-3">
+                    <div t-foreach="props.info" t-as="line" t-key="line_index"
+                         class="d-flex justify-content-between border-bottom py-1">
+                        <span class="text-muted" t-esc="line"/>
+                    </div>
+                </div>
+                <p class="text-muted mb-3" t-esc="labels.instruction"/>
+                <div class="d-flex flex-column gap-2">
+                    <button t-if="isSale" type="button" class="btn btn-primary btn-lg"
+                            t-on-click="optionApproved" t-esc="labels.approved"/>
+                    <button t-if="isSale" type="button" class="btn btn-secondary btn-lg"
+                            t-on-click="optionAbsent" t-esc="labels.absent"/>
+                    <button t-if="isSale" type="button" class="btn btn-secondary btn-lg"
+                            t-on-click="optionOther" t-esc="labels.other"/>
+                    <button t-if="!isSale" type="button" class="btn btn-primary btn-lg"
+                            t-on-click="optionAnulationOk" t-esc="labels.anulationOk"/>
+                    <button t-if="!isSale" type="button" class="btn btn-secondary btn-lg"
+                            t-on-click="optionAbsent" t-esc="labels.anulationAbsent"/>
+                </div>
+            </t>
+
+            <!-- Confirmación del nuevo cobro tras «No aparece». -->
+            <t t-if="state.step === 'confirm_absent'">
+                <div class="alert alert-warning" t-esc="labels.absentConfirm"/>
+                <p class="text-muted">
+                    El pago quedará en estado de reintento y podrá cobrarse de
+                    nuevo.
+                </p>
+            </t>
+
+            <!-- Datos que el datáfono muestra en F1 Consulta. -->
+            <t t-if="state.step === 'digits'">
+                <p class="text-muted mb-3" t-esc="labels.digitsHelp"/>
+                <div class="mb-3">
+                    <label class="form-label" for="credibanco_reconcile_auth"
+                           t-esc="labels.authLabel"/>
+                    <input id="credibanco_reconcile_auth" type="text" class="form-control"
+                           autocomplete="off" maxlength="6"
+                           t-model="state.authorization" placeholder="A1B2C3"/>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="credibanco_reconcile_receipt"
+                           t-esc="labels.receiptLabel"/>
+                    <input id="credibanco_reconcile_receipt" type="text" class="form-control"
+                           inputmode="numeric" autocomplete="off"
+                           maxlength="6" t-model="state.receipt" placeholder="68"/>
+                </div>
+                <div t-if="isSale" class="mb-3">
+                    <label class="form-label" for="credibanco_reconcile_amount"
+                           t-esc="labels.amountLabel"/>
+                    <input id="credibanco_reconcile_amount" type="text" class="form-control"
+                           inputmode="numeric" autocomplete="off"
+                           t-model="state.amount" t-att-placeholder="labels.amountPlaceholder"/>
+                </div>
+                <div t-if="state.error" class="alert alert-danger mb-0"
+                     t-esc="state.error"/>
+            </t>
+
+            <t t-set-slot="footer">
+                <div class="d-flex w-100 gap-2 justify-content-end">
+                    <t t-if="state.step === 'options'">
+                        <button type="button" class="btn btn-secondary btn-lg"
+                                t-on-click="dismiss">Cerrar</button>
+                    </t>
+                    <t t-if="state.step === 'confirm_absent'">
+                        <button type="button" class="btn btn-secondary btn-lg"
+                                t-on-click="backToOptions" t-esc="labels.back"/>
+                        <button type="button" class="btn btn-primary btn-lg"
+                                t-on-click="confirmAbsent" t-esc="labels.yesContinue"/>
+                    </t>
+                    <t t-if="state.step === 'digits'">
+                        <button type="button" class="btn btn-secondary btn-lg"
+                                t-on-click="backToOptions" t-esc="labels.back"/>
+                        <button type="button" class="btn btn-primary btn-lg"
+                                t-on-click="confirmDigits" t-esc="labels.confirm"/>
+                    </t>
+                </div>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

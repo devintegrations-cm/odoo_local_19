@@ -8,6 +8,10 @@
  * interface makes it readable, and unit-testable without a device.
  */
 
+// RECOVER es la función 00 (recuperación de la última transacción). Solo se
+// usa con «Recuperación automática» encendida en el método: hoy el DX4000 la
+// responde 03 sin datos por TCP/IP, y un resultado incierto se resuelve con la
+// conciliación guiada contra F1 Consulta (MOD-3).
 export const TRANSACTION = {
     SALE: 1,
     CANCEL: 2,
@@ -15,9 +19,29 @@ export const TRANSACTION = {
 };
 
 export const CODE_APPROVED = "00";
-// The only answer, besides the approval, that settles a sale: the terminal
-// declined it (insufficient funds, wrong PIN, cancelled by the cashier...).
-export const CODE_DECLINED = "02";
+
+/** JSON guardado en una línea (respuesta o venta pendiente): objeto o null. */
+export function readJson(raw) {
+    if (!raw) {
+        return null;
+    }
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Odoo 17: pesos colombianos sin decimales (igual que la línea del POS). */
+export function formatMoney(value) {
+    return new Intl.NumberFormat("es-CO", {
+        style: "currency",
+        currency: "COP",
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+    }).format(Number(value) || 0);
+}
 export const CODE_NO_FINAL_ANSWER = "03";
 // The v2 bridge answers {"0":"99"} when its TEF client printed no "Response:"
 // line, exactly when the v1 bridge answers "": nothing is known about the sale.
@@ -27,12 +51,39 @@ export const CODE_BRIDGE_UNKNOWN = "99";
 export const CODE_TERMINAL_TIMEOUT = "13";
 
 /**
+ * Códigos de rechazo definitivo (A-1): el datáfono respondió y no hubo cobro.
+ *
+ * Todo lo demás —03, 13, 99, cualquier código desconocido, una respuesta
+ * vacía o ilegible y un timeout después de enviar— es resultado incierto y pasa
+ * a la conciliación guiada (MOD-3): la venta queda pendiente para que el cajero
+ * no vuelva a cobrar a ciegas.
+ */
+export const DEFINITIVE_REJECTION_CODES = new Set([
+    "02",
+    "05",
+    "06",
+    "09",
+    "10",
+    "11",
+    "12",
+    "15",
+]);
+
+/**
+ * @param {String} code answer position 0
+ * @returns {Boolean} true when the terminal refused and nothing was charged
+ */
+export function isDefinitiveRejection(code) {
+    return DEFINITIVE_REJECTION_CODES.has(String(code ?? ""));
+}
+
+/**
  * Maximum length of each message position.
  *
  * Transcribed from the terminal bridge resources
  * (`api_credibanco_dkr/resource/fields.ini`, kept outside this module on purpose):
  *
- *   FIELD_LEN_40/41/81/82/84 = 12  FIELD_TYPE = 0 (numeric)  amounts
+ *   FIELD_LEN_40/41/80/81/82/84 = 12  FIELD_TYPE = 0 (numeric)  amounts
  *   FIELD_LEN_42             = 10  FIELD_TYPE = 1 (alphanumeric)  cash register
  *   FIELD_LEN_43             = 6   FIELD_TYPE = 0              terminal reference
  *   FIELD_LEN_53             = 10  FIELD_TYPE = 1              transaction number
@@ -55,9 +106,6 @@ export const FIELD_LIMITS = {
     filler: 12,
 };
 
-// Kept for callers that only need the operator width.
-export const OPERATOR_DIGITS = FIELD_LIMITS.operator;
-
 // Positions of the answer the flow depends on.  Documented in
 // static/data/fields_credibanco.json, which the backend uses to label the
 // stored breakdown.
@@ -66,12 +114,26 @@ export const ANSWER = {
     AUTHORIZATION_CODE: "1",
     TRANSACTION_ID: "2",
     TOTAL: "40",
-    // "Compra Neta" in Credibanco's field list (fields_credibanco.json of Odoo
-    // 17). It is NOT the tip: the tip only travels in the request (81).
-    NET_PURCHASE: "80",
+    // «Base de Devolución del IVA» (especificación 1.15): incentivo derogado
+    // que se envía en 0 y el datáfono devuelve igual. Odoo 17 lo rotulaba
+    // «Compra Neta». No es la propina: la propina solo viaja en la solicitud (81).
+    VAT_REFUND_BASE: "80",
+    IVA: "41",
     TERMINAL_ID: "42",
     REFERENCE: "43",
+    RRN: "44",
+    // MOD-8 / A-6: la venta aprobada (OUTPUT_FIELDS_01 del puente) trae el
+    // bloque completo del voucher, que el recibo de la caja imprime.
+    TERMINAL_NUMBER: "45",
+    DATE: "46",
+    TIME: "47",
     TRANSACTION_NUMBER: "53",
+    // Card franchise of the sale (MOD-4): BRE-B must never be sent an anulación.
+    FRANCHISE: "49",
+    INSTALLMENTS: "51",
+    LAST_DIGITS: "54",
+    MERCHANT: "77",
+    ADDRESS: "78",
     CASHIER: "83",
 };
 
@@ -122,8 +184,15 @@ const RESPONSE_MESSAGES = {
     },
     "13": {
         title: "Tiempo de espera agotado.",
-        body: "El datáfono tardó demasiado en responder. No vuelva a cobrar: use " +
-            "«Recuperar» para conocer el estado real de la transacción.",
+        body: "El datáfono tardó demasiado en responder. No vuelva a cobrar: pulse " +
+            "F1 Consulta en el datáfono y elija lo que ve.",
+    },
+    // messages.ini: MSG_CODE_15 = ERRORCODE_ACCION_CANCELADA_POR_USUARIO. El
+    // usuario canceló la operación antes de que se cobrara: rechazo
+    // definitivo, no resultado incierto.
+    "15": {
+        title: "Operación cancelada en el datáfono.",
+        body: "Se canceló la operación en el datáfono. No hubo cobro.",
     },
 };
 
@@ -132,12 +201,40 @@ const UNKNOWN_MESSAGE = {
     body: "Fondos Insuficientes – Clave Inválida – Tarjeta Vencida – Transacción - Cancelada por Cajero.",
 };
 
+/**
+ * Recibo (43) en su forma de protocolo: numérico de 6 con ceros a la izquierda.
+ * F1 Consulta del DX4000 lo muestra sin ceros («68»), la respuesta lo trae con
+ * ellos («000068»): comparar sin normalizar nunca coincide (R-4).
+ *
+ * @returns {String} "" si no es un número de hasta 6 dígitos
+ */
+export function normalizeReceipt(value) {
+    const text = String(value ?? "").trim();
+    return /^\d{1,6}$/.test(text) ? text.padStart(6, "0") : "";
+}
+
+/**
+ * Código de autorización (1): alfanumérico de 6 según la especificación 1.15,
+ * comparado en mayúscula (R-5).
+ *
+ * @returns {String} "" si no son exactamente 6 letras o dígitos
+ */
+export function normalizeAuthorization(value) {
+    const text = String(value ?? "").trim().toUpperCase();
+    return /^[A-Z0-9]{6}$/.test(text) ? text : "";
+}
+
 export function getResponseMessage(code) {
     return RESPONSE_MESSAGES[code] || UNKNOWN_MESSAGE;
 }
 
 /**
- * LRC checksum used by the terminal, identical to the one the v17 module sent.
+ * LRC checksum used by the terminal: the XOR of every character of the frame
+ * (the trailing comma included), as two hexadecimal digits.
+ *
+ * Uppercase, like the certified test scripts of the bridge
+ * (`pruebas/invocar.sh`, `%02X`) and like every frame of the DX4000
+ * certification: the MOD-7 tests compare against those frames byte for byte.
  */
 export function computeLRC(text) {
     if (!text.length) {
@@ -147,7 +244,7 @@ export function computeLRC(text) {
     for (let i = 1; i < text.length; i++) {
         lrc ^= text.charCodeAt(i);
     }
-    const hex = lrc.toString(16);
+    const hex = lrc.toString(16).toUpperCase();
     return hex.length === 1 ? `0${hex}` : hex;
 }
 
@@ -164,6 +261,7 @@ export function buildPacket(type, fields, terminalName) {
             ordered.push("01");
             ordered.push(fields.total.value); // 40
             ordered.push(fields.iva.value); // 41
+            ordered.push(fields.fieldFiller80.value); // 80
             ordered.push(fields.cashRegister.value); // 42
             ordered.push(fields.numberTransaction.value); // 53
             ordered.push(fields.tip.value); // 81
@@ -177,13 +275,16 @@ export function buildPacket(type, fields, terminalName) {
             ordered.push(fields[ANSWER.REFERENCE]); // 43
             ordered.push(fields[ANSWER.TRANSACTION_NUMBER]); // 53
             ordered.push(fields[ANSWER.CASHIER]); // 83
-            ordered.push("87" in fields ? fields["87"] : ""); // 87
-            ordered.push(`${"88" in fields ? fields["88"] : ""},`); // 88
+            // M-9: la compra responde con 87/88 vacíos, pero las pruebas del
+            // DX4000 enviaron «0,0» (trama `02,…,<cajero>,0,0,` + LRC). Un
+            // campo vacío cambia la trama certificada, así que se rellena.
+            ordered.push(fields["87"] || "0"); // 87
+            ordered.push(`${fields["88"] || "0"},`); // 88
             break;
         case TRANSACTION.RECOVER:
-            ordered.push("00");
-            ordered.push(fields[ANSWER.TERMINAL_ID]); // 42
-            ordered.push(`${fields[ANSWER.TRANSACTION_NUMBER]},`); // 53
+            // INPUT_FIELDS_00 está vacío: la trama oficial es «00,» + LRC.
+            // Las posiciones que el llamador pase se ignoran a propósito.
+            ordered.push("00,");
             break;
         default:
             return "";
@@ -357,7 +458,7 @@ export function taxBreakdown(taxMap, perLineTaxes) {
  * Contract of Odoo 17 (origin/main payment_screen.js): the line took
  * `parseFloat(r[40] + r[81])`, and since a sale answer never carries 81
  * (OUTPUT_FIELDS_01) that was exactly position 40 ("40 = valueOrder + taxes +
- * tip", per the 17 comment). Position 80 is "Compra Neta", not a tip: adding it
+ * tip", per the 17 comment). Position 80 is the derogated VAT refund base, not a tip: adding it
  * would book roughly twice what was charged the day the bridge fills it (in the
  * 67 924 Credibanco payments of production it is always 0, so this keeps 17's
  * amounts and stays safe if that changes). POS-API-CREDIBANCO-INT-0001.
@@ -394,24 +495,19 @@ export function protocolAmount(label, value, digits) {
     return protocolField(label, rounded, digits);
 }
 
-
 /**
- * Position 83 of the message: the cashier, first name only, as Odoo 17 has
- * always sent it.
+ * Position 83 of the message: the cashier, as Odoo 17 sent it (the first word
+ * of the name), cut to the 12 characters the protocol allows.
  *
- * The employee record keeps its full name in the database; only this wire
- * representation is limited, and a truncated one is reported so the length can
- * be reviewed instead of silently becoming somebody else's operator code.
- *
- * @returns {{value: String, truncated: Boolean, full: String}}
+ * Unlike 42 and 53, the 83 is only a label of who charged (it is printed on
+ * the voucher); the answer is matched and the anulación is built on 42/53, so
+ * cutting it is safe. Odoo 17 refused the whole charge instead, which blocked
+ * card payments for anyone with a first name longer than 12 letters
+ * ("Administrator").
  */
-export function operatorRepresentation(name, digits = OPERATOR_DIGITS) {
-    const full = String(name || "").trim();
-    const token = full.split(/\s+/)[0] || "";
-    if (token.length > digits) {
-        return { value: token.slice(0, digits), truncated: true, full };
-    }
-    return { value: token, truncated: false, full };
+export function cashierCode(name, digits = FIELD_LIMITS.operator) {
+    const first = String(name ?? "").trim().split(/\s+/)[0] || "";
+    return first.slice(0, digits);
 }
 
 /**

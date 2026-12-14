@@ -4,17 +4,22 @@
 
 Utilidad de desarrollo: no la importa Odoo ni forma parte de la instalación del
 modulo.  Se corre en la maquina del datáfono (o en cualquier host que el
-metodo de pago tenga configurado como "Host del datáfono") y el POS habla con
+metodo de pago tenga configurado como "Host del puente") y el POS habla con
 el por WebSocket, igual que con el dispositivo real.
 
     python3 credibanco_fake_terminal.py --port 8080 --outcome approved
 
 Suites de resultados (`--outcome`):
-    approved      respuesta 00, cobro aprobado (40 = TOTAL + PROPINA enviados, 80 = 0)
-    rejected      respuesta 02, el cliente declina
-    no-answer     no contesta: sirve para ver el timeout y la recuperacion
-    recover-then  primera venta queda "03" y la recuperacion la aprueba
-    bad-lrc       el datdfono responde 06 (error de trama) aunque la trama sea valida
+    approved       respuesta 00, cobro aprobado (40 = TOTAL + PROPINA enviados, 80 = 0)
+    rejected       respuesta 02, el cliente declina
+    no-answer      no contesta: sirve para ver el timeout y la conciliacion guiada
+    pending        la venta queda "03" (sin respuesta final): conciliacion guiada
+    recover        la venta queda "03" y la recuperacion (funcion 00) la entrega
+                   aprobada: prueba la "Recuperacion automatica" del metodo
+    bre-b          venta aprobada como BRE-B; la anulacion se rechaza (02/XX)
+    unknown-code   responde un codigo fuera de la lista blanca (77)
+    empty-answer   responde una trama vacia: ilegible, resultado incierto
+    bad-lrc        el datdfono responde 06 (error de trama) aunque la trama sea valida
 
 El servidor valida el LRC de cada trama entrante, asi que tambien comprueba que
 el POS arma bien los paquetes.
@@ -36,13 +41,17 @@ OP_PING = 0x9
 
 
 def compute_lrc(text):
-    """Same checksum the terminal expects, matching the POS implementation."""
+    """Same checksum the terminal expects, matching the POS implementation.
+
+    Hexadecimal en mayúscula, igual que `pruebas/invocar.sh` del puente
+    (`%02X`) y que las tramas certificadas del DX4000.
+    """
     if not text:
         return ""
     acc = ord(text[0])
     for char in text[1:]:
         acc ^= ord(char)
-    return format(acc, "02x")
+    return format(acc, "02X")
 
 
 def split_packet(payload):
@@ -60,8 +69,10 @@ def split_packet(payload):
 # simulator must not answer with a bare array: the POS would see a shape that no
 # real device produces.
 OUTPUT_FIELDS = {
-    "00": [0, 1, 40, 41, 80, 43, 44, 45, 46, 47, 48, 49, 50, 51, 54,
-           75, 76, 77, 78, 79, 89, 90],                      # Recuperacion
+    # functionsFields.ini 1.26 (dic_2026). Ojo: el mapa fijo del puente para 00
+    # aun es el de 1.21; hay que alinearlo antes de encender la recuperacion.
+    "00": [0, 1, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 54,
+           75, 76, 77, 78, 79, 85, 86, 63],                  # Recuperacion
     "01": [0, 1, 40, 41, 42, 80, 43, 44, 45, 46, 47, 48, 49, 50, 51, 53, 54,
            75, 76, 77, 78, 79, 83, 85, 86, 87, 88],           # Compra
     "02": [0, 1, 40, 41, 80, 43, 44, 45, 46, 47, 48, 49, 50, 51, 54,
@@ -71,19 +82,20 @@ OUTPUT_FIELDS = {
 
 def build_answer(code, total="0", iva="0", tip="0", iac="0", terminal_id="",
                  transaction_number="", cashier="", reference="", auth="A12345",
-                 tx="TX999", operation="01"):
+                 tx="TX999", operation="01", franchise=""):
     """Answer of `operation`, as a JSON object keyed by protocol position.
 
     The positions the POS sent (42, 53, 83, 40, 41) are echoed back: a device
     does not invent them, and echoing is what lets the simulator prove that
-    cancellation and recovery reuse the right references.  Position 43 is the
+    the cancellation reuses the right references.  Position 43 is the
     device's own reference.
 
     Note there is no 81 (tip) nor 82 (IAC) in any answer: they are request-only.
     Position 40 echoes total + tip ("40 = valueOrder + taxes + tip", comment of
-    the Odoo 17 module) and position 80 ("Compra Neta") is always "0", which is
-    what the 67 924 Credibanco payments stored in production show. Neither is
-    confirmed against a real voucher: the POS books position 40 only, as 17 did.
+    the Odoo 17 module) and position 80 (VAT refund base) is always "0", which is
+    what the 67 924 Credibanco payments stored in production show. The DX4000
+    confirmed both (pruebas 18-19, 2026-12-10): 40 = total + tip, and 80 (the
+    derogated VAT refund base, labelled «Compra Neta» in 17) comes back as sent.
     """
     values = {
         "0": code,
@@ -93,6 +105,7 @@ def build_answer(code, total="0", iva="0", tip="0", iac="0", terminal_id="",
         "41": str(iva),
         "42": str(terminal_id),
         "43": str(reference),
+        "49": str(franchise),
         "53": str(transaction_number),
         "80": "0",
         "81": str(tip),
@@ -191,17 +204,17 @@ def handshake(conn):
 class Terminal:
     """Scripted behaviour of the device, shared by every connection.
 
-    Approved sales are remembered by ``(42, 53)`` so anulación and recuperación
-    can only succeed for a transaction that really exists: without that, a
-    duplicated or invented transaction number would be silently "approved" and a
-    real collision would never show up during development.
+    Approved sales are remembered by ``(42, 53)`` so an anulación can only
+    succeed for a transaction that really exists: without that, a duplicated
+    or invented transaction number would be silently "approved" and a real
+    collision would never show up during development.
     """
 
     def __init__(self, outcome, terminal_name):
         self.outcome = outcome
         self.terminal_name = terminal_name
         self.sales = {}
-        self.recovery_seen = {}
+        self.last_sale = None
         self.lock = threading.Lock()
         self._reference = 0
 
@@ -222,8 +235,8 @@ class Terminal:
                 return self._sale(fields)
             if code == "02":  # anulacion
                 return self._cancel(fields)
-            if code == "00":  # recuperacion
-                return self._recover(fields)
+            if code == "00":  # recuperacion de la ultima transaccion
+                return self._recover()
         return build_answer("06")
 
     def _sale(self, fields):
@@ -251,8 +264,20 @@ class Terminal:
             return None
         if self.outcome == "bad-lrc":
             return build_answer("06")
-        if self.outcome == "recover-then":
+        if self.outcome == "empty-answer":
+            # An unreadable frame: the POS must treat it as an uncertain
+            # result, not as a rejection.
+            return ""
+        if self.outcome == "unknown-code":
+            # A code outside the whitelist (02, 05, 06, 09-12, 15): answered,
+            # but the POS cannot tell what happened, so it reconciles.
+            return self._answer("77", sale)
+        if self.outcome == "bre-b":
             self.sales[key] = sale
+            return self._answer("00", dict(sale, franchise="BRE-B"))
+        if self.outcome in ("pending", "recover"):
+            self.sales[key] = sale
+            self.last_sale = sale
             return self._answer("03", sale)
         self.sales[key] = sale
         return self._answer("00", sale)
@@ -270,6 +295,16 @@ class Terminal:
                 transaction_number=key[1],
                 operation="02",
             )
+        if self.outcome == "bre-b":
+            # The acquirer refuses to reverse a BRE-B sale: on the DX4000 it is
+            # a «02» with code «XX» and every field in zeros (pruebas 15-17).
+            # MOD-4: the POS must not even send this; if it does, it says no.
+            return build_answer(
+                "02",
+                terminal_id=key[0],
+                transaction_number=key[1],
+                operation="02",
+            )
         if self.outcome == "no-answer":
             return None
         del self.sales[key]
@@ -279,27 +314,13 @@ class Terminal:
             operation="02",
         )
 
-    def _recover(self, fields):
-        def value(index, default=""):
-            return fields[index] if index < len(fields) else default
-
-        key = (value(1), value(2))
-        sale = self.sales.get(key)
-        if sale is None:
-            return build_answer(
-                CODE_UNKNOWN_TRANSACTION,
-                terminal_id=key[0],
-                transaction_number=key[1],
-                operation="00",
-            )
-        if self.outcome == "no-answer":
-            return None
-        if self.outcome == "recover-then" and not self.recovery_seen.get(key):
-            # First recovery attempt still pending, like a device that is slow.
-            self.recovery_seen[key] = True
-            return self._answer("03", sale)
-        del self.sales[key]
-        return self._answer("00", sale)
+    def _recover(self):
+        # The official recovery carries no fields ("00,"): it returns the
+        # device's last transaction. The DX4000 answers "03" without data, which
+        # is what every outcome but "recover" reproduces.
+        if self.outcome == "recover" and self.last_sale is not None:
+            return self._answer("00", self.last_sale, operation="00")
+        return build_answer("03", operation="00")
 
     def _answer(self, code, sale, operation="01"):
         return build_answer(
@@ -313,6 +334,7 @@ class Terminal:
             cashier=sale["cashier"],
             reference=sale["reference"],
             operation=operation,
+            franchise=sale.get("franchise", ""),
         )
 
 
@@ -393,17 +415,47 @@ def selftest():
     other_name = "01,10,0,x,1,0,0,Ana,"
     assert terminal.respond("otra_" + other_name + compute_lrc(other_name)) is None
 
-    # recover-then: first "03", then the recovery completes it.
-    recovering = Terminal("recover-then", "dataf001")
-    first = json.loads(recovering.respond(packet(sale_trama)))
-    assert first["0"] == "03", first
-    pend = json.loads(recovering.respond(packet("00,12905,000042,")))
-    assert pend["0"] == "03", pend
-    done = json.loads(recovering.respond(packet("00,12905,000042,")))
-    assert done["0"] == "00" and done["40"] == "27000", done
+    # pending: the sale stays "03", the POS opens the guided reconciliation,
+    # and the recovery answers "03" without data, like the DX4000.
+    pending = Terminal("pending", "dataf001")
+    pending_answer = json.loads(pending.respond(packet(sale_trama)))
+    assert pending_answer["0"] == "03", pending_answer
+    assert json.loads(pending.respond(packet("00,")))["0"] == "03"
 
-    print("selftest OK: respuestas por posicion, eco de referencias, duplicados y "
-          "recuperacion/anulacion")
+    # recover: the sale stays "03" and the recovery returns it approved, with
+    # the cash register (42) and the amount the POS matches against.
+    recovering = Terminal("recover", "dataf001")
+    assert json.loads(recovering.respond(packet(sale_trama)))["0"] == "03"
+    recovered = json.loads(recovering.respond(packet("00,")))
+    assert recovered["0"] == "00" and recovered["40"] == "27000", recovered
+    assert recovered["42"] == "12905" and "53" not in recovered, sorted(recovered)
+
+    # bre-b: the sale carries the franchise (49) and the anulación is refused
+    # with a definitive rejection instead of being reversed.
+    breb = Terminal("bre-b", "dataf001")
+    breb_sale = json.loads(breb.respond(packet(sale_trama)))
+    assert breb_sale["0"] == "00" and breb_sale["49"] == "BRE-B", breb_sale
+    breb_cancel = json.loads(
+        breb.respond(packet("02,12905,%s,000042,Juan,,2," % breb_sale["43"]))
+    )
+    assert breb_cancel["0"] == "02", breb_cancel
+    breb_again = json.loads(
+        breb.respond(packet("02,12905,%s,000042,Juan,,2," % breb_sale["43"]))
+    )
+    assert breb_again["0"] == "02", breb_again  # refused again: the sale was kept
+
+    # unknown-code: answered with a code outside the whitelist (77).
+    unknown = Terminal("unknown-code", "dataf001")
+    unknown_answer = json.loads(unknown.respond(packet(sale_trama)))
+    assert unknown_answer["0"] == "77", unknown_answer
+
+    # empty-answer: an unreadable frame, which the POS must not read as a
+    # rejection.
+    empty = Terminal("empty-answer", "dataf001")
+    assert empty.respond(packet(sale_trama)) == ""
+
+    print("selftest OK: respuestas por posicion, eco de referencias, duplicados, "
+          "venta sin respuesta final, recuperacion, anulacion, BRE-B, codigo desconocido y trama vacia")
     return 0
 
 
@@ -415,7 +467,17 @@ def main():
     parser.add_argument(
         "--outcome",
         default="approved",
-        choices=("approved", "rejected", "no-answer", "recover-then", "bad-lrc"),
+        choices=(
+            "approved",
+            "rejected",
+            "no-answer",
+            "pending",
+            "recover",
+            "bre-b",
+            "unknown-code",
+            "empty-answer",
+            "bad-lrc",
+        ),
     )
     parser.add_argument("--selftest", action="store_true")
     args = parser.parse_args()
