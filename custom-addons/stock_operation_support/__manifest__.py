@@ -3,7 +3,7 @@
     "name": "Soporte de operaciones de inventario",
     "summary": "Adjunta la remision firmada a una operacion de inventario, la "
                "digitaliza con IA de vision y valida cantidades, partes y firmas",
-    "version": "19.0.1.4.2",
+    "version": "19.0.1.4.3",
     "category": "Inventory/Inventory",
     "license": "LGPL-3",
     "author": "Libertario Coffee Roasters",

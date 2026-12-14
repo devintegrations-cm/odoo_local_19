@@ -46,7 +46,7 @@ class ResConfigSettings(models.TransientModel):
              "de la tolerancia.",
     )
     sos_company_nit = fields.Char(
-        string="NIT de la compania", config_parameter="sos.company_nit",
+        string="NIT de la compania (soportes)", config_parameter="sos.company_nit",
         help="Se compara contra la parte que corresponda segun el tipo de "
              "operacion. Vacio = NIT de la compania activa.",
     )
@@ -69,7 +69,7 @@ class ResConfigSettings(models.TransientModel):
         string="API key de vision", config_parameter="sos.vision_api_key",
     )
     sos_vision_model = fields.Char(
-        string="Modelo", default=vision_adapter.DEFAULT_MODEL,
+        string="Modelo de vision", default=vision_adapter.DEFAULT_MODEL,
         config_parameter="sos.vision_model",
     )
     sos_vision_timeout = fields.Integer(
@@ -79,7 +79,7 @@ class ResConfigSettings(models.TransientModel):
 
     # --- Conexion de prueba por CLI local ------------------------------
     sos_vision_cli_enabled = fields.Boolean(
-        string="Conexion de prueba por CLI local",
+        string="Conexion de prueba por CLI local (vision)",
         help="Solo para desarrollo: apunta la Messages API al puente local "
              "anthropic_cli_bridge y usa una CLI con sesion iniciada, sin API "
              "key. Mientras este activa, el proveedor y la API key de arriba "
@@ -91,14 +91,14 @@ class ResConfigSettings(models.TransientModel):
         config_parameter="sos.vision_cli_tool",
     )
     sos_vision_cli_url = fields.Char(
-        string="URL del puente", default=vision_adapter.DEFAULT_CLI_URL,
+        string="URL del puente de vision", default=vision_adapter.DEFAULT_CLI_URL,
         config_parameter="sos.vision_cli_url",
     )
     sos_vision_cli_api_key = fields.Char(
-        string="API key del puente", config_parameter="sos.vision_cli_api_key",
+        string="API key del puente de vision", config_parameter="sos.vision_cli_api_key",
     )
     sos_vision_cli_timeout = fields.Integer(
-        string="Timeout de la CLI (s)", default=vision_adapter.DEFAULT_CLI_TIMEOUT,
+        string="Timeout de la CLI de vision (s)", default=vision_adapter.DEFAULT_CLI_TIMEOUT,
         config_parameter="sos.vision_cli_timeout",
     )
 
