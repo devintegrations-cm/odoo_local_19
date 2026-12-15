@@ -1,104 +1,114 @@
 ## Cobro con el datáfono
 
-En la pantalla de pago, tocar el método Credibanco. Se crea una línea por el saldo pendiente con el
-estado *Solicitud de pago pendiente*. **Agregar la línea no envía nada**: el monto se puede ajustar
-con el teclado (pago parcial) antes de enviar.
+En la pantalla de pago, tocar el método Credibanco y elegir el **tipo de pago**:
 
-![Pantalla de pago con la línea Credibanco lista para enviar](../static/description/03_pantalla_pago.png)
+- **Pago total**: cobra el saldo del pedido.
+- **Pago parcial**: pide el monto. No acepta 0 ni más que el saldo; un parcial igual al saldo es
+  un pago total.
 
-Al pulsar **Enviar a Datafono**:
+![Tipo de pago: total por el saldo o parcial](../static/description/03_tipo_de_pago.png)
 
-- El POS calcula los valores y abre **Valores de la transacción** con TOTAL, IVA, IAC y PROPINA.
-  *Cancelar* no envía nada; *Continuar* envía la venta al datáfono.
-- El cliente pasa la tarjeta y aprueba en el datáfono. Mientras tanto la línea muestra *Solicitud
-  enviada*.
-- Si el datáfono aprueba, la línea queda pagada con el **monto que cobró el terminal** (posición 40
-  de la respuesta, como en Odoo 17), el número de aprobación y el identificador de la
-  transacción. En el recibo sale *Aprob.:* seguido del número de aprobación. Si con eso el pedido queda pagado y el punto de
-  venta tiene activo *Validar órdenes de forma automática* (opción estándar de *Ajustes*, activa por defecto), el
-  pedido se valida solo.
-- Si el datáfono rechaza, se muestra el motivo según su código (02 rechazada, 05 problema de
-  comunicación, 06 error de trama, 09 a 12 errores de formato, 99 puerto ocupado). La línea queda
-  en *Transacción cancelada* y se puede volver a enviar. El código 13 (tiempo agotado en el
-  datáfono) no es un rechazo: la venta queda pendiente de recuperar, como se explica abajo.
+Antes de enviar, el POS muestra **Valores de la transacción** (TOTAL, IVA, IAC, PROPINA y A COBRAR
+EN EL DATÁFONO), como exige la certificación. **Enviar al datáfono** manda la trama; **Cancelar** no
+envía nada y deja la línea con el botón **Enviar a Datafono** para reintentar o eliminarla.
 
-**Propina**: si el pedido tiene propina (producto de propina del POS), viaja aparte en la posición
-81 y el TOTAL (40) es el monto de la línea menos esa propina, así que el datáfono cobra exactamente
-el monto de la línea. En un pago parcial la propina se prorratea por la parte del pedido que cubre
-el cobro (pedido de 110.000 con 10.000 de propina, dos pagos de 55.000: cada uno envía 50.000 + 5.000).
-El pago que cubre el pedido completo lleva la propina completa. Igual que en Odoo 17.
+![Resumen de valores antes de enviar al datáfono](../static/description/04_valores_transaccion.png)
 
-## Venta sin respuesta y recuperación
+Mientras el cliente paga, la pantalla queda bloqueada y el aviso muestra los valores enviados y la
+**cuenta regresiva** hasta la espera configurada. En el datáfono: botón verde, y el cliente paga con
+tarjeta o escaneando el QR.
 
-Si el datáfono no contesta dentro de la espera configurada, se corta la conexión o responde con el
-código 03 (sin respuesta final) o 13 (tiempo agotado), la venta **puede haber quedado aprobada** en el terminal. Por eso:
+![Aviso de espera con la cuenta regresiva](../static/description/05_espera.png)
 
-- El POS guarda en la línea la venta enviada. Sin respuesta, avisa *Sin respuesta del datáfono*;
-  con el código 03 abre directamente el diálogo **Recuperar** (en el datáfono: TECLA 3 y luego
-  TECLA 9). *Más tarde* deja la venta pendiente.
-- El botón de la línea cambia a **Recuperar venta**: pulsarlo consulta la venta pendiente, **nunca
-  envía una venta nueva**.
-- Si la página se recarga, al volver a la pantalla de pago se ofrece recuperar la venta pendiente.
-- No se puede **validar** el pedido mientras haya una venta pendiente.
-- Borrar esa línea pide confirmar que en el datáfono se verificó que la venta **no** fue aprobada.
-- Después de tres intentos sin respuesta final, el POS pide consultar el datáfono y avisar a un
-  responsable antes de cobrar de nuevo.
+Según la respuesta:
 
-El botón estándar *Forzar terminación* sigue visible en algunos estados, pero con Credibanco no marca el
-pago: muestra *No se puede forzar el pago* y pide usar la recuperación.
+- **Aprobada (00)**: la línea queda pagada con el monto que cobró el datáfono (posición 40), el
+  número de aprobación y la franquicia. Una notificación confirma la aprobación. El pedido se valida
+  con *Validar* (la validación automática está apagada, ver *Configuración*).
+- **Rechazo definitivo** (02, 05, 06, 09 a 12, 15): se muestra el motivo, la línea queda en
+  *Transacción cancelada* y se puede reenviar o eliminar. No queda venta pendiente.
+- **Sin respuesta final** (03, 13, 99, código desconocido, respuesta ilegible, conexión cortada o
+  tiempo agotado): la venta **puede estar aprobada** en el datáfono. Se abre la conciliación guiada.
 
-## Cancelar una venta en curso
+**Propina**: si el pedido tiene propina, viaja aparte en la posición 81 y el TOTAL (40) es el monto
+de la línea menos esa propina, así que el datáfono cobra exactamente el monto de la línea. En un
+pago parcial la propina se prorratea por la parte del pedido que cubre el cobro.
 
-Quitar la línea (×) mientras la venta está enviada manda al datáfono una **anulación** con los
-datos de esa venta. Si el datáfono no la confirma, la línea sigue pendiente y el aviso pide usar
-*Recuperar* antes de continuar.
+## Conciliación guiada
+
+Cuando una venta queda sin respuesta final, el diálogo muestra el monto, la caja (42), la
+transacción (53) y la hora del envío. En el datáfono, pulsar **F1 Consulta** y elegir lo que
+muestra:
+
+![Conciliación guiada: lo que muestra F1 Consulta](../static/description/06_conciliacion.png)
+
+- **La compra aparece APROBADA**: digitar la **autorización** (6 letras o números), el **recibo**
+  (hasta 6 dígitos) y el **monto** tal como los muestra el datáfono. El monto debe coincidir con el
+  enviado. La línea queda pagada con conciliación *Manual*.
+- **No aparece, o aparece rechazada**: pide confirmar y deja la línea para reintentar el cobro.
+- **Aparece una ANULACIÓN u otra operación**: no cambia nada; la venta sigue pendiente y hay que
+  avisar a IT.
+- **Cerrar**: deja la venta pendiente. La línea muestra **Conciliar venta** para retomarla.
+
+![Conciliación de una compra aprobada](../static/description/07_conciliacion_aprobada.png)
+
+Mientras la venta esté pendiente:
+
+- Ese datáfono no acepta otro cobro, tampoco desde otra pestaña ni otro pedido («Venta pendiente en
+  el datáfono»). Si el pedido de la pendiente ya no está en esa caja y pasó la espera, el aviso
+  ofrece **Verifiqué F1: liberar**; cada liberación queda en el log del servidor.
+- No se puede validar el pedido, borrarlo ni cerrar la caja.
+- Eliminar la línea pide **Verifiqué que no fue aprobada: eliminar**, y libera la pendiente.
+- Si el POS se recarga, la conciliación se vuelve a abrir sola al arrancar.
+
+Con la **Recuperación automática (función 00)** encendida en el método, el POS intenta primero un
+solo pedido de la última transacción. La registra con conciliación *Terminal* y la nota «Recuperada
+del datáfono (función 00)» solo si responde 00 con el mismo monto y, si vienen, la misma caja y
+transacción. Con cualquier otra respuesta abre la conciliación guiada.
 
 ## Anular un pago aprobado
 
-Mientras el pedido sigue en la pantalla de pago, una línea Credibanco aprobada muestra el botón
-estándar **Revertir**. Con Credibanco no deja la línea en cero: si el datáfono aprueba la anulación,
-se agrega una **línea negativa** por el mismo monto (con propina incluida) y la línea original
-queda como estaba, ya sin botón de revertir. El pedido vuelve a quedar con saldo pendiente: hay que
-cobrarlo de otra forma o cancelarlo.
+Antes de validar el pedido, la **X** de una línea Credibanco aprobada (o *Revertir*) pide
+confirmación y envía la anulación con los datos guardados de esa venta. En el datáfono: **F6
+Anulación**, clave del datáfono y la tarjeta del cliente o el QR con la misma app con la que pagó.
+Si el datáfono aprueba, se agrega una **línea negativa** por el mismo monto y el pedido vuelve a
+tener saldo pendiente: se cobra por otro medio o se cancela. La línea de anulación no se puede
+borrar.
 
-La línea de anulación **no se puede borrar**: ya existe una devolución en el datáfono y borrarla
-dejaría la venta pagada en Odoo.
+Los pagos **BRE-B** no se pueden anular desde el POS: el adquirente rechaza la anulación. Si la
+anulación queda sin respuesta final, se concilia igual que una venta, comparando autorización y
+recibo con los del pago original.
 
 ## Información del pago en el backend
 
-En *Punto de venta › Órdenes › Pagos*, la ficha de un pago Credibanco muestra el **número de
-aprobación** y el desglose de la respuesta del datáfono. Un responsable del POS puede agregar un
-concepto a mano con **Agregar información**.
+En *Punto de venta › Órdenes › Pagos*, la ficha de un pago Credibanco muestra el número de
+aprobación, la franquicia y el desglose de la respuesta del datáfono, y el grupo **Conciliación**:
+*Terminal* (respuesta del datáfono) o *Manual* (conciliación guiada), quién concilió, el cajero
+responsable, cuándo y la nota. El filtro **Conciliados manualmente** de la lista de pagos sirve para
+revisarlos. Un responsable del POS puede agregar un concepto al desglose con **Agregar
+información**.
 
-![Ficha del pago: número de aprobación y desglose de la respuesta del datáfono](../static/description/04_informacion_pago.png)
+![Ficha del pago: respuesta del datáfono y conciliación](../static/description/08_pago_conciliado.png)
 
 ## Solución de problemas
 
-- **"Error en la petición al datafono" en todos los cobros.** El navegador no llega al puente, o el
-  puente contestó vacío. Revisar que el puente esté corriendo, que *Host del datáfono* y *Puerto*
-  apunten a ese equipo y que el *Nombre de la terminal* exista en su `tcpIp.ini` (el puente v1
-  contesta vacío a una terminal que no conoce). El POS usa siempre `ws://`: si se abre por
-  **https**, el navegador de la caja debe permitir contenido inseguro hacia el puente, como en 17.
-  La consola del navegador (F12) dice cuál fue: «respuesta ilegible del puente», «el datáfono no
-  respondió a esta transacción» (con los segundos esperados) o «respuesta de otra transacción
-  ignorada».
-- **"Falta el nombre de la terminal".** El método de pago no tiene *Nombre de la terminal*; el POS
-  no envió nada. Llenarlo en *Credibanco Settings* y volver a entrar a la caja. En staging es lo
-  esperado: la neutralización lo vacía.
-- **"Recuperar venta" después de "Error en la petición al datafono".** La trama salió y el puente no
-  dio una respuesta que diga qué pasó (o se recargó la página durante el cobro). Recuperar (en el
-  datáfono, TECLA 3 y luego TECLA 9); si nunca confirma, eliminar la línea solo después de verificar
-  en el datáfono que la venta no se aprobó.
-- **"Error en la trama." o "Campo no corresponde".** La respuesta no se pudo leer o un valor no
-  cumple el formato del datáfono. Revisar que el *Nombre de la terminal* coincida con `tcpIp.ini` y
-  avisar a IT.
-- **"El número de caja excede el protocolo".** La sesión y el cajero forman un número de más de 10
+- **«Error en la petición al datafono» en todos los cobros.** El navegador no llega al puente.
+  Revisar que el puente esté corriendo, que *Host del puente* y *Puerto* apunten a ese PC y que el
+  *Nombre de la terminal* exista en su `tcpIp.ini`. El POS usa siempre `ws://`: si se abre por
+  https, el navegador de la caja debe permitir contenido inseguro hacia el puente.
+- **El datáfono nunca toma la venta y responde 05.** El datáfono no llega al puente: revisar en su
+  menú técnico (opción 3) la *IP host caja* (la del PC) y el puerto `8013`, y que la IP del datáfono
+  coincida con la de `tcpIp.ini`.
+- **«Falta el nombre de la terminal».** El método no tiene *Nombre de la terminal*; el POS no envió
+  nada. En staging es lo esperado: la neutralización lo vacía.
+- **«Venta pendiente en el datáfono».** Hay una venta sin conciliar en ese datáfono. Conciliarla
+  desde su pedido con *Conciliar venta*.
+- **«El número de caja excede el protocolo».** La sesión y el cajero forman un número de más de 10
   caracteres. No se puede cobrar con el datáfono en esa sesión; avisar a IT.
-- **"Impuestos no reconocidos".** Algún producto tiene impuestos de un grupo que no empieza por
+- **«Impuestos no reconocidos».** Algún producto tiene impuestos de un grupo que no empieza por
   `IVA`, `INC` ni `Impoconsumo`. Corregir el grupo del impuesto en contabilidad.
-- **"Sin números de transacción disponibles".** Se agotó el bloque reservado y no hay conexión con
-  el servidor. Esperar a recuperar la conexión; no se repiten números.
-- **"Falta el cajero"** o **"Sesión no disponible".** Iniciar sesión con un empleado o recargar el
-  POS.
-- **El método no aparece en el POS o no abre el datáfono.** Verificar que el método esté asignado
-  al punto de venta, con *Integrar con = Credibanco*, y volver a entrar a la sesión.
+- **«Falta el cajero» o «Sesión no disponible».** Iniciar sesión con un empleado o recargar el POS.
+- **«No se puede cerrar la caja».** Hay pedidos sin validar con pagos de datáfono: validarlos o
+  anular los pagos.
+- La consola del navegador (F12) indica las respuestas descartadas («respuesta de otra transacción
+  ignorada», con lo esperado y lo recibido en 42/53) sin datos de la tarjeta.

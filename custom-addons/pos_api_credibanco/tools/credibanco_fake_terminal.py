@@ -244,13 +244,15 @@ class Terminal:
             return fields[index] if index < len(fields) and fields[index] != "" else default
 
         sale = {
+            # 01,40,41,80,42,53,81,82,83,84 (TEF 1.26): el 80 va en la
+            # posición 3 y corre 42/53/81/82/83 un lugar.
             "total": value(1),
             "iva": value(2),
-            "terminal_id": value(3, self.terminal_name),
-            "transaction_number": value(4),
-            "tip": value(5),
-            "iac": value(6),
-            "cashier": value(7),
+            "terminal_id": value(4, self.terminal_name),
+            "transaction_number": value(5),
+            "tip": value(6),
+            "iac": value(7),
+            "cashier": value(8),
             "reference": self._next_reference(),
         }
         key = (sale["terminal_id"], sale["transaction_number"])
@@ -374,7 +376,7 @@ def selftest():
         return "dataf001_" + trama + compute_lrc(trama)
 
     # Odoo 17 contract: 84 travels as "0" (`...,<cajero>,0,` + LRC).
-    sale_trama = "01,25000,3991,12905,000042,2000,2500,Juan,0,"
+    sale_trama = "01,25000,3991,0,12905,000042,2000,2500,Juan,0,"
     terminal = Terminal("approved", "dataf001")
     answer = json.loads(terminal.respond(packet(sale_trama)))
 
@@ -390,7 +392,7 @@ def selftest():
 
     name, fields, checksum, trama = split_packet(packet(sale_trama))
     assert name == "dataf001" and compute_lrc(trama) == checksum
-    assert fields[1] == "25000" and fields[8] == "0", fields
+    assert fields[1] == "25000" and fields[3] == "0" and fields[9] == "0", fields
 
     # The same (42, 53) twice must be refused, not approved twice.
     duplicate = json.loads(terminal.respond(packet(sale_trama)))

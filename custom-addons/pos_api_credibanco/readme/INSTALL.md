@@ -2,40 +2,40 @@
 
 - `point_of_sale` (Odoo Community). No hay dependencias de Python adicionales.
 - `pos_voucher_num` es **opcional**: si está instalado, el número de aprobación se copia también a
-  su campo `voucher_num`. En Odoo 17 era una dependencia obligatoria; en 19 la integración es por
-  valor y este módulo se instala sin él.
-- **Servicio puente WebSocket** `websocket-api-credibanco` (imagen Docker
-  `soportedevlibertario/api_credibanco`), instalado en el equipo de cada caja. Expone el WebSocket
-  en el puerto `8080` (ruta `/ws`) y escucha al datáfono en el puerto TCP `8013`. Su código y su
-  guía de instalación están en `api_credibanco-main/` dentro de este módulo; Odoo no lo instala ni
-  lo arranca.
-- **Datáfono Credibanco** en la misma red que la caja, configurado desde su menú técnico con la IP y
-  el puerto del equipo de la caja. La integración se desarrolló con un Ingenico Lane/3000.
+  su campo `voucher_num`.
+- **Puente WebSocket** `websocket-api-credibanco` (repositorio `api_credibanco`, imagen
+  `soportedevlibertario/api_credibanco` con una versión fija, p. ej. `dic_2026`, nunca `latest`),
+  con el cliente TEF 1.26 de Credibanco. Uno por caja, en el PC de la caja. Publica el WebSocket en
+  el puerto `8080` (ruta `/ws`) y el cliente TEF escucha al datáfono en el puerto TCP `8013`. Odoo no
+  lo instala ni lo arranca.
+- **Datáfono Credibanco DX4000** en la red local de la tienda, con conexión a internet.
 
 ## Pasos de instalación
 
-- En el equipo de la caja: instalar Docker y levantar el puente con el `stack.yml` de
-  `api_credibanco-main/` (ver su `README.md`). En `resource/tcpIp.ini` del puente se asocia la IP de
-  cada datáfono con el **nombre de terminal** (por ejemplo `dataf001`) que luego se configura en
-  Odoo.
-- En Odoo: instalar el módulo desde *Aplicaciones*. Crea el modelo del desglose
-  (`pos.payment.credibanco`), el asistente de carga manual, los campos de `pos.payment` y
-  `pos.payment.method`, y el menú *Credibanco Settings*.
-- Configurar el método de pago (ver *Configuración*) y **volver a entrar al POS** desde el backend
-  para que cargue los archivos y los datos nuevos.
+- **Guía paso a paso**: `INSTALACION.md` del repositorio `api_credibanco` (red, Docker,
+  `tcpIp.ini`, datáfono, Odoo, prueba de aceptación y problemas frecuentes). Lo que sigue es el
+  resumen.
+- **PC de la caja**: IP fija o reserva DHCP. Instalar Docker y levantar el puente con su
+  `stack.yml`: el `8013` queda abierto en la red local para el datáfono y el `8080` solo en
+  `127.0.0.1` (con `PUENTE_WS_IP=0.0.0.0` si el POS se abre desde otro equipo).
+- **`tcpIp.ini` del puente** (de cada tienda, en la carpeta del PC junto a `stack.yml`, que lo monta
+  en el contenedor; no va en la imagen): `IP_DATAF_<IP del datáfono> = <nombre>` y
+  `PORT_<nombre> = 8013`. El cliente TEF reconoce cada datáfono por su IP de origen: si cambia, se
+  corrige el archivo y se reinicia el puente.
+- **Datáfono**: IP fija o reserva DHCP. En el menú técnico, opción 3: *IP host caja* = IP del PC de
+  la caja y puerto `8013`.
+- **Regla**: un puente por caja y un datáfono por puente.
+- **Odoo**: instalar o actualizar el módulo, configurar el método de pago y el punto de venta (ver
+  *Configuración*) y **volver a entrar al POS** para que cargue los archivos y datos nuevos.
 
-## Migración desde Odoo 17
+## Migración
 
-- En 17 la terminal se activaba con la casilla `enable_pos_credibanco` del método de pago. El script
-  `migrations/19.0.1.0.0/pre-migration.py` pasa esos métodos a `use_payment_terminal = 'credibanco'`
-  e `Integración = Terminal`. Solo toca los métodos que tenían la casilla marcada y que no tenían
-  otra terminal asignada, así que se puede ejecutar más de una vez. Si la columna vieja no existe
-  (instalación nueva), no hace nada.
-- Nombre, host y puerto del datáfono conservan el mismo nombre técnico que en 17
-  (`pos_payment_terminal_name`, `pos_ip_host`, `pos_websocket_port`) y no necesitan script. El script
-  **no rellena** los valores que en 17 se asumían cuando estaban vacíos (`dataf001`, `localhost`,
-  `8080`): un método migrado sin esos datos no se puede guardar hasta completarlos.
-- **Número de voucher**: el código de 19 escribe en `voucher_num` (en 17 el campo se llamaba
-  `vaucher_num`). El renombre de la columna y de los datos lo hace `pos_voucher_num` en su
-  migración `19.0.1.1.0`; este módulo no migra datos de voucher.
-- Los ajustes de *Payment Terminals* de 17 (`module_pos_credibanco` en Ajustes) no se portaron.
+- **Desde Odoo 17** (`migrations/19.0.1.0.0/pre-migration.py`): los métodos con la casilla
+  `enable_pos_credibanco` pasan a `use_payment_terminal = 'credibanco'` e *Integración = Terminal*.
+  Solo toca los que no tenían otra terminal; se puede ejecutar más de una vez. Nombre, host y puerto
+  conservan su nombre técnico; un método migrado sin esos datos no se puede guardar hasta
+  completarlos. El renombre `vaucher_num` → `voucher_num` lo hace `pos_voucher_num`.
+- **19.0.1.0.5** (`post-migration.py`): espera de respuesta de 120 s o menos → 150 s.
+- **19.0.1.1.0** (`post-migration.py`): espera de respuesta por debajo de 160 s → 160 s; un valor
+  mayor elegido a mano se respeta. El modelo `pos.credibanco.pending` y los campos de conciliación
+  y franquicia se crean vacíos.

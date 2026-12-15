@@ -27,10 +27,14 @@ sale:
         'wizard/credibanco_extra_info_wizard.xml',
     ],
     'images': [
-        'static/description/01_credibanco_settings.png',
-        'static/description/02_metodo_pago.png',
-        'static/description/03_pantalla_pago.png',
-        'static/description/04_informacion_pago.png',
+        'static/description/01_metodo_pago.png',
+        'static/description/02_validar_automatica.png',
+        'static/description/03_tipo_de_pago.png',
+        'static/description/04_valores_transaccion.png',
+        'static/description/05_espera.png',
+        'static/description/06_conciliacion.png',
+        'static/description/07_conciliacion_aprobada.png',
+        'static/description/08_pago_conciliado.png',
     ],
     'assets': {
         'point_of_sale._assets_pos': [

@@ -1,293 +1,321 @@
 <div style="max-width:860px;margin:0;padding:4px 0 40px;font-size:15px;line-height:1.65;color:#374151;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;">
-<p style="margin:0 0 14px;font-size:17px;line-height:1.6;color:#1f2937;">Cobra con el <strong>datáfono Credibanco</strong> desde la pantalla de pago del Punto de Venta. El cajero agrega
-el método de pago Credibanco, revisa el monto y pulsa <strong>Enviar a Datafono</strong>: el POS arma la trama
-del protocolo Credibanco (total, IVA, IAC, propina, caja, número de transacción y cajero), la envía
-al datáfono y, si el cliente aprueba, deja la línea pagada con el monto que realmente cobró el
-terminal y su número de aprobación.</p>
-<p style="margin:0 0 12px;">El navegador de la caja no habla con el datáfono directamente: lo hace a través de un <strong>servicio
-puente WebSocket</strong> que corre en el equipo de la caja (contenedor <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">websocket-api-credibanco</code>), y ese
-puente habla por TCP/IP con el datáfono.</p>
-<p style="margin:0 0 12px;">Además del cobro, el módulo cubre lo que pasa cuando algo sale mal:</p>
+<p style="margin:0 0 14px;font-size:17px;line-height:1.6;color:#1f2937;">Cobra con el <strong>datáfono Credibanco DX4000</strong> desde la pantalla de pago del Punto de Venta, con el
+protocolo <strong>TEF 1.26 por TCP/IP</strong> certificado por Credibanco (IMPLEMTEF-39420). El cajero toca el
+método Credibanco, elige pago total o parcial, confirma el resumen de valores y el cliente paga en
+el datáfono con tarjeta, QR o BRE-B. Si el datáfono aprueba, la línea queda pagada con el monto que
+cobró, el número de aprobación, la franquicia y el desglose de la respuesta.</p>
+<p style="margin:0 0 12px;">El navegador de la caja no habla con el datáfono directamente: lo hace a través de un <strong>puente
+WebSocket</strong> (contenedor <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">websocket-api-credibanco</code>) que corre en el PC de la caja. El puente lleva
+el cliente TEF de Credibanco, que escucha en el puerto <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code>; el datáfono se conecta a ese puerto
+cuando empieza la operación.</p>
+<p style="margin:0 0 12px;">El módulo está diseñado para que <strong>ningún cobro quede en un estado dudoso</strong>:</p>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>Venta sin respuesta</strong>: si el datáfono no contesta o devuelve "sin respuesta final", la venta
-  queda marcada como pendiente y el POS obliga a <strong>recuperarla</strong> antes de cobrar de nuevo, para no
-  cobrar dos veces.</li>
-<li style="margin-bottom:7px;"><strong>Anulación</strong>: un pago aprobado se puede anular desde la misma pantalla de pago; la anulación se
-  registra como una <strong>línea de pago negativa</strong>, igual que en Odoo 17.</li>
-<li style="margin-bottom:7px;"><strong>Trazabilidad</strong>: cada pago guarda la respuesta completa del datáfono y la muestra en la ficha
-  del pago como un desglose legible (franquicia, recibo, terminal, cuotas...).</li>
+<li style="margin-bottom:7px;"><strong>Venta pendiente en el servidor.</strong> Antes de enviar la trama, la venta queda registrada como
+  pendiente en Odoo. Solo una respuesta definitiva la libera: aprobada, o rechazada por el datáfono
+  (02, 05, 06, 09 a 12, 15). Mientras exista, ese datáfono no acepta otro cobro, el pedido no se
+  puede borrar y la caja no se puede cerrar.</li>
+<li style="margin-bottom:7px;"><strong>Conciliación guiada.</strong> Si la respuesta no es definitiva (03, 13, 99, código desconocido,
+  respuesta ilegible, conexión cortada o tiempo agotado), el POS pide consultar la venta en el
+  datáfono con <strong>F1 Consulta</strong> y registrar lo que muestra. Cada conciliación manual queda sellada en
+  el servidor con quién, cuándo, qué cajero y qué nota.</li>
+<li style="margin-bottom:7px;"><strong>Recuperación automática (función 00)</strong>, opcional y apagada por defecto. Encendida, el POS pide
+  primero la última transacción al datáfono y solo la registra si coincide en monto, caja y
+  transacción; si no, abre la misma conciliación guiada.</li>
+<li style="margin-bottom:7px;"><strong>Anulación</strong> de un pago aprobado antes de validar el pedido (F6 Anulación en el datáfono), que
+  queda como una <strong>línea de pago negativa</strong>. Los pagos BRE-B no se pueden anular.</li>
+<li style="margin-bottom:7px;"><strong>Trazabilidad</strong>: cada pago guarda la respuesta completa del datáfono, la franquicia y los datos
+  enviados (caja, transacción y cajero) para poder anularlo o conciliarlo.</li>
 </ul>
-<p style="margin:0 0 12px;">Se integra con el marco de terminales de pago del núcleo de Odoo 19
-(<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal = 'credibanco'</code>), que es el que evita dos pagos electrónicos a la vez y
-maneja los estados de la línea.</p>
+<p style="margin:0 0 12px;">Se integra con el marco de terminales de pago de Odoo 19 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal = 'credibanco'</code>),
+que es el que evita dos pagos electrónicos a la vez y maneja los estados de la línea.</p>
 <div><span style="display:inline-block;background:#eef2ff;color:#4338ca;border:1px solid #c7d2fe;border-radius:999px;padding:2px 12px;font-size:12px;font-weight:600;margin:0 0 6px;">Odoo 19.0</span></div>
-<h2>Configuración</h2>
-<p style="margin:0 0 12px;">Ir a <em>Punto de venta › Configuración › Credibanco Settings</em> (solo lo ven los responsables del POS).
-La lista muestra <strong>todos</strong> los métodos de pago con su terminal, nombre, host y puerto; no permite
-crear ni borrar. Abrir el método que va a cobrar con el datáfono.</p>
-<div class="lc-fig"><img alt="Punto de venta › Configuración › Credibanco Settings: lista de métodos y su terminal" src="01_credibanco_settings.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Punto de venta › Configuración › Credibanco Settings: lista de métodos y su terminal</p></div>
-<p style="margin:0 0 12px;">En el formulario del método de pago (es el mismo de <em>Configuración › Métodos de pago</em>):</p>
-<div class="lc-fig"><img alt="Método de pago: integración con Credibanco y bloque Datáfono Credibanco" src="02_metodo_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Método de pago: integración con Credibanco y bloque Datáfono Credibanco</p></div>
+<h2>Instalación</h2>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Dependencias</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>Integración</strong> = <em>Terminal</em> y luego <strong>Integrar con</strong> = <em>Credibanco</em>. Obligatorios. <em>Integrar
-  con</em> solo aparece con la integración en <em>Terminal</em> y un diario que no sea de efectivo. Al elegir
-  Credibanco aparece el bloque <strong>Datáfono Credibanco</strong>.</li>
-<li style="margin-bottom:7px;"><strong>Nombre de la terminal</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_payment_terminal_name</code>). Obligatorio. Es el prefijo que lleva
-  cada trama y debe coincidir con el nombre que el puente asocia a la IP del datáfono en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>
-  (por ejemplo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>). Sin él el POS no envía nada y avisa «Falta el nombre de la terminal» (17
-  usaba <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code> por defecto; 19 no, porque la higiene de staging y la neutralización lo vacían a
-  propósito para que una base de pruebas no llegue a un datáfono real).</li>
-<li style="margin-bottom:7px;"><strong>Host del datáfono</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_ip_host</code>). Obligatorio al guardar el método. Pese al nombre, es la IP
-  o el nombre del <strong>equipo donde corre el puente</strong>, tal como lo ve el navegador de la caja: el
-  navegador se conecta directo a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://&lt;host&gt;:&lt;puerto&gt;/ws</code> (siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>, como en 17). Vacío en un
-  método traído de 17, el POS usa <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code>, como 17.</li>
-<li style="margin-bottom:7px;"><strong>Puerto</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_websocket_port</code>). Obligatorio; <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> por defecto, que es el puerto del puente.</li>
-<li style="margin-bottom:7px;"><strong>Espera de respuesta (s)</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_timeout</code>). Opcional; <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">150</code> por defecto (la migración a
-  19.0.1.0.5 sube a 150 los métodos con 120 o menos). Pasado ese tiempo sin respuesta, la
-  venta queda pendiente de recuperar. Debe ser mayor que lo que puede esperar el propio puente
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">SHORT_TIMEOUT</code> 30 s + <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">LONG_TIMEOUT</code> 90 s en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>, más el arranque de su cliente TEF), para
-  que el primero en rendirse sea el datáfono y el cajero vea su error.</li>
-<li style="margin-bottom:7px;"><strong>Diario</strong>: uno de banco. Un método de efectivo no puede ser terminal Credibanco.</li>
-<li style="margin-bottom:7px;"><strong>Punto de venta</strong>: agregar el método a los puntos de venta que lo usan.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale</code> (Odoo Community). No hay dependencias de Python adicionales.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_voucher_num</code> es <strong>opcional</strong>: si está instalado, el número de aprobación se copia también a
+  su campo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">voucher_num</code>.</li>
+<li style="margin-bottom:7px;"><strong>Puente WebSocket</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">websocket-api-credibanco</code> (repositorio <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco</code>, imagen
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">soportedevlibertario/api_credibanco</code> con una versión fija, p. ej. <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dic_2026</code>, nunca <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">latest</code>),
+  con el cliente TEF 1.26 de Credibanco. Uno por caja, en el PC de la caja. Publica el WebSocket en
+  el puerto <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> (ruta <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">/ws</code>) y el cliente TEF escucha al datáfono en el puerto TCP <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code>. Odoo no
+  lo instala ni lo arranca.</li>
+<li style="margin-bottom:7px;"><strong>Datáfono Credibanco DX4000</strong> en la red local de la tienda, con conexión a internet.</li>
 </ul>
-<p style="margin:0 0 12px;">Lo que <strong>no</strong> se configura:</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Pasos de instalación</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>Número de caja</strong> (posición 42 de la trama). Se compone al cobrar como <em>id de la sesión</em> + <em>id
-  del cajero</em>, sin separador, igual que en la integración certificada de Odoo 17. Si supera los 10
-  caracteres del protocolo, el cobro se rechaza con un mensaje; nunca se recorta.</li>
-<li style="margin-bottom:7px;"><strong>Números de transacción</strong> (posición 53). Salen de una secuencia por método de pago
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_api_credibanco.trx.&lt;id&gt;</code>) que se crea sola al primer cobro. El POS reserva bloques de 25
-  para poder seguir cobrando si pierde el servidor.</li>
-<li style="margin-bottom:7px;"><strong>Impuestos</strong>. El servidor clasifica los impuestos de venta por el nombre de su <strong>grupo</strong>: los que
-  empiezan por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">IVA</code> van a la posición 41 y los que empiezan por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">INC</code> o <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Impoconsumo</code> (el "IAC"
-  del datáfono) a la 82. En la base de Libertario eso reproduce lo que enviaba Odoo 17: IVA 19 % y
-  5 % en la 41 e <em>Impoconsumo 8%</em> en la 82. Las retenciones y los impuestos negativos no viajan. Si
-  el pedido tiene impuestos pero ninguno es IVA, INC ni Impoconsumo, el cobro se rechaza con el
-  nombre de los grupos encontrados.</li>
-<li style="margin-bottom:7px;"><strong>Propina</strong>. Se toma del producto de propina del punto de venta (<em>Ajustes › Propinas</em>).</li>
+<li style="margin-bottom:7px;"><strong>Guía paso a paso</strong>: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">INSTALACION.md</code> del repositorio <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco</code> (red, Docker,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>, datáfono, Odoo, prueba de aceptación y problemas frecuentes). Lo que sigue es el
+  resumen.</li>
+<li style="margin-bottom:7px;"><strong>PC de la caja</strong>: IP fija o reserva DHCP. Instalar Docker y levantar el puente con su
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">stack.yml</code>: el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code> queda abierto en la red local para el datáfono y el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> solo en
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">127.0.0.1</code> (con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PUENTE_WS_IP=0.0.0.0</code> si el POS se abre desde otro equipo).</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> del puente</strong> (de cada tienda, en la carpeta del PC junto a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">stack.yml</code>, que lo monta
+  en el contenedor; no va en la imagen): <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">IP_DATAF_&lt;IP del datáfono&gt; = &lt;nombre&gt;</code> y
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PORT_&lt;nombre&gt; = 8013</code>. El cliente TEF reconoce cada datáfono por su IP de origen: si cambia, se
+  corrige el archivo y se reinicia el puente.</li>
+<li style="margin-bottom:7px;"><strong>Datáfono</strong>: IP fija o reserva DHCP. En el menú técnico, opción 3: <em>IP host caja</em> = IP del PC de
+  la caja y puerto <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code>.</li>
+<li style="margin-bottom:7px;"><strong>Regla</strong>: un puente por caja y un datáfono por puente.</li>
+<li style="margin-bottom:7px;"><strong>Odoo</strong>: instalar o actualizar el módulo, configurar el método de pago y el punto de venta (ver
+  <em>Configuración</em>) y <strong>volver a entrar al POS</strong> para que cargue los archivos y datos nuevos.</li>
+</ul>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Migración</h2>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>Desde Odoo 17</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.0/pre-migration.py</code>): los métodos con la casilla
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">enable_pos_credibanco</code> pasan a <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal = 'credibanco'</code> e <em>Integración = Terminal</em>.
+  Solo toca los que no tenían otra terminal; se puede ejecutar más de una vez. Nombre, host y puerto
+  conservan su nombre técnico; un método migrado sin esos datos no se puede guardar hasta
+  completarlos. El renombre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">vaucher_num</code> → <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">voucher_num</code> lo hace <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_voucher_num</code>.</li>
+<li style="margin-bottom:7px;"><strong>19.0.1.0.5</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">post-migration.py</code>): espera de respuesta de 120 s o menos → 150 s.</li>
+<li style="margin-bottom:7px;"><strong>19.0.1.1.0</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">post-migration.py</code>): espera de respuesta por debajo de 160 s → 160 s; un valor
+  mayor elegido a mano se respeta. El modelo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.credibanco.pending</code> y los campos de conciliación
+  y franquicia se crean vacíos.</li>
+</ul>
+<h2>Configuración</h2>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Método de pago</h2>
+<p style="margin:0 0 12px;">Ir a <em>Punto de venta › Configuración › Métodos de pago</em> (o <em>Credibanco Settings</em>, que lista los
+métodos con su terminal) y abrir el método que cobra con el datáfono. El método no se puede editar
+con una sesión de caja abierta: cerrar las sesiones antes.</p>
+<div class="lc-fig"><img alt="Método de pago: integración con Credibanco y bloque Datáfono Credibanco" src="01_metodo_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Método de pago: integración con Credibanco y bloque Datáfono Credibanco</p></div>
+<ol style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>Integración</strong> = <em>Terminal</em> e <strong>Integrar con</strong> = <em>Credibanco</em>. <em>Integrar con</em> solo aparece con
+   un diario de banco. Al elegir Credibanco aparece el bloque <strong>Datáfono Credibanco</strong>.</li>
+<li style="margin-bottom:7px;"><strong>Nombre de la terminal</strong>: el nombre que el puente asocia a la IP del datáfono en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>
+   (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">IP_DATAF_&lt;IP del datáfono&gt; = &lt;nombre&gt;</code>). Máximo 12 caracteres y sin «_». No tiene valor por
+   defecto: vacío, el POS no envía nada (la neutralización de staging lo vacía a propósito para que
+   una base de pruebas no llegue a un datáfono real).
+   <strong>Host del puente</strong>: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
+   caja (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code> si el POS se abre en el mismo PC). Esa IP debe ser fija o tener una reserva DHCP.
+   <strong>Puerto</strong>: el del WebSocket del puente, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code>.</li>
+<li style="margin-bottom:7px;"><strong>Espera de respuesta (s)</strong>: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">160</code> por defecto, mínimo <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">100</code>. Debe cubrir lo que el cliente TEF
+   puede esperar al datáfono (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">SHORT_TIMEOUT</code> + <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">LONG_TIMEOUT</code> de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>) para que el primero en
+   rendirse sea el datáfono y el cajero vea su respuesta.
+   <strong>Recuperación automática (función 00)</strong>: dejarla <strong>apagada</strong> hasta que Credibanco confirme que
+   el DX4000 responde la recuperación por TCP/IP. En las pruebas respondió <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">03</code> sin datos.</li>
+</ol>
+<p style="margin:0 0 12px;">Además: el <strong>Diario</strong> debe ser de banco y el método debe estar en los <strong>Puntos de venta</strong> que lo usan.</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Punto de venta</h2>
+<p style="margin:0 0 12px;">En <em>Punto de venta › Configuración › Ajustes</em>, elegir el punto de venta y <strong>apagar «Validar órdenes
+de forma automática»</strong>. Así el pedido no se valida solo después del cobro y el cajero puede anular
+un pago aprobado desde la línea y cobrar por otro medio antes de pulsar <em>Validar</em>.</p>
+<div class="lc-fig"><img alt="Ajustes del punto de venta: validación automática apagada" src="02_validar_automatica.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ajustes del punto de venta: validación automática apagada</p></div>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Lo que no se configura</h2>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>Número de caja</strong> (posición 42): se compone al cobrar como <em>id de la sesión</em> + <em>id del cajero</em>,
+  igual que en la integración certificada de Odoo 17. Si pasa de 10 caracteres el cobro se rechaza
+  con un mensaje; nunca se recorta.</li>
+<li style="margin-bottom:7px;"><strong>Número de transacción</strong> (posición 53): <em>sesión</em> + <em>número del pedido</em> + <em>posición de la línea
+  de pago</em>, acotado a los últimos 10 caracteres.</li>
+<li style="margin-bottom:7px;"><strong>Cajero</strong> (posición 83): el primer nombre del cajero conectado, recortado a 12 caracteres.</li>
+<li style="margin-bottom:7px;"><strong>Impuestos</strong>: se clasifican por el nombre de su <strong>grupo</strong>. Los que empiezan por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">IVA</code> van a la
+  posición 41 y los que empiezan por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">INC</code> o <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Impoconsumo</code> (el IAC) a la 82. Si el pedido tiene
+  impuestos pero ninguno es de esos grupos, el cobro se rechaza con el nombre de los grupos.</li>
+<li style="margin-bottom:7px;"><strong>Propina</strong>: se toma del producto de propina del punto de venta y viaja en la posición 81.</li>
+<li style="margin-bottom:7px;"><strong>Campo 80</strong> (base de devolución de IVA): va siempre en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">0</code>, como pide la especificación 1.26.</li>
 </ul>
 <p style="margin:0 0 12px;">Los cambios se ven en el POS después de volver a entrar a la sesión.</p>
 <h2>Uso</h2>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Cobro con el datáfono</h2>
-<p style="margin:0 0 12px;">En la pantalla de pago, tocar el método Credibanco. Se crea una línea por el saldo pendiente con el
-estado <em>Solicitud de pago pendiente</em>. <strong>Agregar la línea no envía nada</strong>: el monto se puede ajustar
-con el teclado (pago parcial) antes de enviar.</p>
-<div class="lc-fig"><img alt="Pantalla de pago con la línea Credibanco lista para enviar" src="03_pantalla_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Pantalla de pago con la línea Credibanco lista para enviar</p></div>
-<p style="margin:0 0 12px;">Al pulsar <strong>Enviar a Datafono</strong>:</p>
+<p style="margin:0 0 12px;">En la pantalla de pago, tocar el método Credibanco y elegir el <strong>tipo de pago</strong>:</p>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;">El POS calcula los valores y abre <strong>Valores de la transacción</strong> con TOTAL, IVA, IAC y PROPINA.
-  <em>Cancelar</em> no envía nada; <em>Continuar</em> envía la venta al datáfono.</li>
-<li style="margin-bottom:7px;">El cliente pasa la tarjeta y aprueba en el datáfono. Mientras tanto la línea muestra <em>Solicitud
-  enviada</em>.</li>
-<li style="margin-bottom:7px;">Si el datáfono aprueba, la línea queda pagada con el <strong>monto que cobró el terminal</strong> (posición 40
-  de la respuesta, como en Odoo 17), el número de aprobación y el identificador de la
-  transacción. En el recibo sale <em>Aprob.:</em> seguido del número de aprobación. Si con eso el pedido queda pagado y el punto de
-  venta tiene activo <em>Validar órdenes de forma automática</em> (opción estándar de <em>Ajustes</em>, activa por defecto), el
-  pedido se valida solo.</li>
-<li style="margin-bottom:7px;">Si el datáfono rechaza, se muestra el motivo según su código (02 rechazada, 05 problema de
-  comunicación, 06 error de trama, 09 a 12 errores de formato, 99 puerto ocupado). La línea queda
-  en <em>Transacción cancelada</em> y se puede volver a enviar. El código 13 (tiempo agotado en el
-  datáfono) no es un rechazo: la venta queda pendiente de recuperar, como se explica abajo.</li>
+<li style="margin-bottom:7px;"><strong>Pago total</strong>: cobra el saldo del pedido.</li>
+<li style="margin-bottom:7px;"><strong>Pago parcial</strong>: pide el monto. No acepta 0 ni más que el saldo; un parcial igual al saldo es
+  un pago total.</li>
 </ul>
-<p style="margin:0 0 12px;"><strong>Propina</strong>: si el pedido tiene propina (producto de propina del POS), viaja aparte en la posición
-81 y el TOTAL (40) es el monto de la línea menos esa propina, así que el datáfono cobra exactamente
-el monto de la línea. En un pago parcial la propina se prorratea por la parte del pedido que cubre
-el cobro (pedido de 110.000 con 10.000 de propina, dos pagos de 55.000: cada uno envía 50.000 + 5.000).
-El pago que cubre el pedido completo lleva la propina completa. Igual que en Odoo 17.</p>
-<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Venta sin respuesta y recuperación</h2>
-<p style="margin:0 0 12px;">Si el datáfono no contesta dentro de la espera configurada, se corta la conexión o responde con el
-código 03 (sin respuesta final) o 13 (tiempo agotado), la venta <strong>puede haber quedado aprobada</strong> en el terminal. Por eso:</p>
+<div class="lc-fig"><img alt="Tipo de pago: total por el saldo o parcial" src="03_tipo_de_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Tipo de pago: total por el saldo o parcial</p></div>
+<p style="margin:0 0 12px;">Antes de enviar, el POS muestra <strong>Valores de la transacción</strong> (TOTAL, IVA, IAC, PROPINA y A COBRAR
+EN EL DATÁFONO), como exige la certificación. <strong>Enviar al datáfono</strong> manda la trama; <strong>Cancelar</strong> no
+envía nada y deja la línea con el botón <strong>Enviar a Datafono</strong> para reintentar o eliminarla.</p>
+<div class="lc-fig"><img alt="Resumen de valores antes de enviar al datáfono" src="04_valores_transaccion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Resumen de valores antes de enviar al datáfono</p></div>
+<p style="margin:0 0 12px;">Mientras el cliente paga, la pantalla queda bloqueada y el aviso muestra los valores enviados y la
+<strong>cuenta regresiva</strong> hasta la espera configurada. En el datáfono: botón verde, y el cliente paga con
+tarjeta o escaneando el QR.</p>
+<div class="lc-fig"><img alt="Aviso de espera con la cuenta regresiva" src="05_espera.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Aviso de espera con la cuenta regresiva</p></div>
+<p style="margin:0 0 12px;">Según la respuesta:</p>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;">El POS guarda en la línea la venta enviada. Sin respuesta, avisa <em>Sin respuesta del datáfono</em>;
-  con el código 03 abre directamente el diálogo <strong>Recuperar</strong> (en el datáfono: TECLA 3 y luego
-  TECLA 9). <em>Más tarde</em> deja la venta pendiente.</li>
-<li style="margin-bottom:7px;">El botón de la línea cambia a <strong>Recuperar venta</strong>: pulsarlo consulta la venta pendiente, <strong>nunca
-  envía una venta nueva</strong>.</li>
-<li style="margin-bottom:7px;">Si la página se recarga, al volver a la pantalla de pago se ofrece recuperar la venta pendiente.</li>
-<li style="margin-bottom:7px;">No se puede <strong>validar</strong> el pedido mientras haya una venta pendiente.</li>
-<li style="margin-bottom:7px;">Borrar esa línea pide confirmar que en el datáfono se verificó que la venta <strong>no</strong> fue aprobada.</li>
-<li style="margin-bottom:7px;">Después de tres intentos sin respuesta final, el POS pide consultar el datáfono y avisar a un
-  responsable antes de cobrar de nuevo.</li>
+<li style="margin-bottom:7px;"><strong>Aprobada (00)</strong>: la línea queda pagada con el monto que cobró el datáfono (posición 40), el
+  número de aprobación y la franquicia. Una notificación confirma la aprobación. El pedido se valida
+  con <em>Validar</em> (la validación automática está apagada, ver <em>Configuración</em>).</li>
+<li style="margin-bottom:7px;"><strong>Rechazo definitivo</strong> (02, 05, 06, 09 a 12, 15): se muestra el motivo, la línea queda en
+  <em>Transacción cancelada</em> y se puede reenviar o eliminar. No queda venta pendiente.</li>
+<li style="margin-bottom:7px;"><strong>Sin respuesta final</strong> (03, 13, 99, código desconocido, respuesta ilegible, conexión cortada o
+  tiempo agotado): la venta <strong>puede estar aprobada</strong> en el datáfono. Se abre la conciliación guiada.</li>
 </ul>
-<p style="margin:0 0 12px;">El botón estándar <em>Forzar terminación</em> sigue visible en algunos estados, pero con Credibanco no marca el
-pago: muestra <em>No se puede forzar el pago</em> y pide usar la recuperación.</p>
-<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Cancelar una venta en curso</h2>
-<p style="margin:0 0 12px;">Quitar la línea (×) mientras la venta está enviada manda al datáfono una <strong>anulación</strong> con los
-datos de esa venta. Si el datáfono no la confirma, la línea sigue pendiente y el aviso pide usar
-<em>Recuperar</em> antes de continuar.</p>
+<p style="margin:0 0 12px;"><strong>Propina</strong>: si el pedido tiene propina, viaja aparte en la posición 81 y el TOTAL (40) es el monto
+de la línea menos esa propina, así que el datáfono cobra exactamente el monto de la línea. En un
+pago parcial la propina se prorratea por la parte del pedido que cubre el cobro.</p>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Conciliación guiada</h2>
+<p style="margin:0 0 12px;">Cuando una venta queda sin respuesta final, el diálogo muestra el monto, la caja (42), la
+transacción (53) y la hora del envío. En el datáfono, pulsar <strong>F1 Consulta</strong> y elegir lo que
+muestra:</p>
+<div class="lc-fig"><img alt="Conciliación guiada: lo que muestra F1 Consulta" src="06_conciliacion.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Conciliación guiada: lo que muestra F1 Consulta</p></div>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;"><strong>La compra aparece APROBADA</strong>: digitar la <strong>autorización</strong> (6 letras o números), el <strong>recibo</strong>
+  (hasta 6 dígitos) y el <strong>monto</strong> tal como los muestra el datáfono. El monto debe coincidir con el
+  enviado. La línea queda pagada con conciliación <em>Manual</em>.</li>
+<li style="margin-bottom:7px;"><strong>No aparece, o aparece rechazada</strong>: pide confirmar y deja la línea para reintentar el cobro.</li>
+<li style="margin-bottom:7px;"><strong>Aparece una ANULACIÓN u otra operación</strong>: no cambia nada; la venta sigue pendiente y hay que
+  avisar a IT.</li>
+<li style="margin-bottom:7px;"><strong>Cerrar</strong>: deja la venta pendiente. La línea muestra <strong>Conciliar venta</strong> para retomarla.</li>
+</ul>
+<div class="lc-fig"><img alt="Conciliación de una compra aprobada" src="07_conciliacion_aprobada.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Conciliación de una compra aprobada</p></div>
+<p style="margin:0 0 12px;">Mientras la venta esté pendiente:</p>
+<ul style="margin:0 0 14px;padding-left:22px;">
+<li style="margin-bottom:7px;">Ese datáfono no acepta otro cobro, tampoco desde otra pestaña ni otro pedido («Venta pendiente en
+  el datáfono»). Si el pedido de la pendiente ya no está en esa caja y pasó la espera, el aviso
+  ofrece <strong>Verifiqué F1: liberar</strong>; cada liberación queda en el log del servidor.</li>
+<li style="margin-bottom:7px;">No se puede validar el pedido, borrarlo ni cerrar la caja.</li>
+<li style="margin-bottom:7px;">Eliminar la línea pide <strong>Verifiqué que no fue aprobada: eliminar</strong>, y libera la pendiente.</li>
+<li style="margin-bottom:7px;">Si el POS se recarga, la conciliación se vuelve a abrir sola al arrancar.</li>
+</ul>
+<p style="margin:0 0 12px;">Con la <strong>Recuperación automática (función 00)</strong> encendida en el método, el POS intenta primero un
+solo pedido de la última transacción. La registra con conciliación <em>Terminal</em> y la nota «Recuperada
+del datáfono (función 00)» solo si responde 00 con el mismo monto y, si vienen, la misma caja y
+transacción. Con cualquier otra respuesta abre la conciliación guiada.</p>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Anular un pago aprobado</h2>
-<p style="margin:0 0 12px;">Mientras el pedido sigue en la pantalla de pago, una línea Credibanco aprobada muestra el botón
-estándar <strong>Revertir</strong>. Con Credibanco no deja la línea en cero: si el datáfono aprueba la anulación,
-se agrega una <strong>línea negativa</strong> por el mismo monto (con propina incluida) y la línea original
-queda como estaba, ya sin botón de revertir. El pedido vuelve a quedar con saldo pendiente: hay que
-cobrarlo de otra forma o cancelarlo.</p>
-<p style="margin:0 0 12px;">La línea de anulación <strong>no se puede borrar</strong>: ya existe una devolución en el datáfono y borrarla
-dejaría la venta pagada en Odoo.</p>
+<p style="margin:0 0 12px;">Antes de validar el pedido, la <strong>X</strong> de una línea Credibanco aprobada (o <em>Revertir</em>) pide
+confirmación y envía la anulación con los datos guardados de esa venta. En el datáfono: <strong>F6
+Anulación</strong>, clave del datáfono y la tarjeta del cliente o el QR con la misma app con la que pagó.
+Si el datáfono aprueba, se agrega una <strong>línea negativa</strong> por el mismo monto y el pedido vuelve a
+tener saldo pendiente: se cobra por otro medio o se cancela. La línea de anulación no se puede
+borrar.</p>
+<p style="margin:0 0 12px;">Los pagos <strong>BRE-B</strong> no se pueden anular desde el POS: el adquirente rechaza la anulación. Si la
+anulación queda sin respuesta final, se concilia igual que una venta, comparando autorización y
+recibo con los del pago original.</p>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Información del pago en el backend</h2>
-<p style="margin:0 0 12px;">En <em>Punto de venta › Órdenes › Pagos</em>, la ficha de un pago Credibanco muestra el <strong>número de
-aprobación</strong> y el desglose de la respuesta del datáfono. Un responsable del POS puede agregar un
-concepto a mano con <strong>Agregar información</strong>.</p>
-<div class="lc-fig"><img alt="Ficha del pago: número de aprobación y desglose de la respuesta del datáfono" src="04_informacion_pago.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ficha del pago: número de aprobación y desglose de la respuesta del datáfono</p></div>
+<p style="margin:0 0 12px;">En <em>Punto de venta › Órdenes › Pagos</em>, la ficha de un pago Credibanco muestra el número de
+aprobación, la franquicia y el desglose de la respuesta del datáfono, y el grupo <strong>Conciliación</strong>:
+<em>Terminal</em> (respuesta del datáfono) o <em>Manual</em> (conciliación guiada), quién concilió, el cajero
+responsable, cuándo y la nota. El filtro <strong>Conciliados manualmente</strong> de la lista de pagos sirve para
+revisarlos. Un responsable del POS puede agregar un concepto al desglose con <strong>Agregar
+información</strong>.</p>
+<div class="lc-fig"><img alt="Ficha del pago: respuesta del datáfono y conciliación" src="08_pago_conciliado.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ficha del pago: respuesta del datáfono y conciliación</p></div>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Solución de problemas</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>"Error en la petición al datafono" en todos los cobros.</strong> El navegador no llega al puente, o el
-  puente contestó vacío. Revisar que el puente esté corriendo, que <em>Host del datáfono</em> y <em>Puerto</em>
-  apunten a ese equipo y que el <em>Nombre de la terminal</em> exista en su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> (el puente v1
-  contesta vacío a una terminal que no conoce). El POS usa siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>: si se abre por
-  <strong>https</strong>, el navegador de la caja debe permitir contenido inseguro hacia el puente, como en 17.
-  La consola del navegador (F12) dice cuál fue: «respuesta ilegible del puente», «el datáfono no
-  respondió a esta transacción» (con los segundos esperados) o «respuesta de otra transacción
-  ignorada».</li>
-<li style="margin-bottom:7px;"><strong>"Falta el nombre de la terminal".</strong> El método de pago no tiene <em>Nombre de la terminal</em>; el POS
-  no envió nada. Llenarlo en <em>Credibanco Settings</em> y volver a entrar a la caja. En staging es lo
-  esperado: la neutralización lo vacía.</li>
-<li style="margin-bottom:7px;"><strong>"Recuperar venta" después de "Error en la petición al datafono".</strong> La trama salió y el puente no
-  dio una respuesta que diga qué pasó (o se recargó la página durante el cobro). Recuperar (en el
-  datáfono, TECLA 3 y luego TECLA 9); si nunca confirma, eliminar la línea solo después de verificar
-  en el datáfono que la venta no se aprobó.</li>
-<li style="margin-bottom:7px;"><strong>"Error en la trama." o "Campo no corresponde".</strong> La respuesta no se pudo leer o un valor no
-  cumple el formato del datáfono. Revisar que el <em>Nombre de la terminal</em> coincida con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code> y
-  avisar a IT.</li>
-<li style="margin-bottom:7px;"><strong>"El número de caja excede el protocolo".</strong> La sesión y el cajero forman un número de más de 10
+<li style="margin-bottom:7px;"><strong>«Error en la petición al datafono» en todos los cobros.</strong> El navegador no llega al puente.
+  Revisar que el puente esté corriendo, que <em>Host del puente</em> y <em>Puerto</em> apunten a ese PC y que el
+  <em>Nombre de la terminal</em> exista en su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>. El POS usa siempre <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code>: si se abre por
+  https, el navegador de la caja debe permitir contenido inseguro hacia el puente.</li>
+<li style="margin-bottom:7px;"><strong>El datáfono nunca toma la venta y responde 05.</strong> El datáfono no llega al puente: revisar en su
+  menú técnico (opción 3) la <em>IP host caja</em> (la del PC) y el puerto <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8013</code>, y que la IP del datáfono
+  coincida con la de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>.</li>
+<li style="margin-bottom:7px;"><strong>«Falta el nombre de la terminal».</strong> El método no tiene <em>Nombre de la terminal</em>; el POS no envió
+  nada. En staging es lo esperado: la neutralización lo vacía.</li>
+<li style="margin-bottom:7px;"><strong>«Venta pendiente en el datáfono».</strong> Hay una venta sin conciliar en ese datáfono. Conciliarla
+  desde su pedido con <em>Conciliar venta</em>.</li>
+<li style="margin-bottom:7px;"><strong>«El número de caja excede el protocolo».</strong> La sesión y el cajero forman un número de más de 10
   caracteres. No se puede cobrar con el datáfono en esa sesión; avisar a IT.</li>
-<li style="margin-bottom:7px;"><strong>"Impuestos no reconocidos".</strong> Algún producto tiene impuestos de un grupo que no empieza por
+<li style="margin-bottom:7px;"><strong>«Impuestos no reconocidos».</strong> Algún producto tiene impuestos de un grupo que no empieza por
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">IVA</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">INC</code> ni <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Impoconsumo</code>. Corregir el grupo del impuesto en contabilidad.</li>
-<li style="margin-bottom:7px;"><strong>"Sin números de transacción disponibles".</strong> Se agotó el bloque reservado y no hay conexión con
-  el servidor. Esperar a recuperar la conexión; no se repiten números.</li>
-<li style="margin-bottom:7px;"><strong>"Falta el cajero"</strong> o <strong>"Sesión no disponible".</strong> Iniciar sesión con un empleado o recargar el
-  POS.</li>
-<li style="margin-bottom:7px;"><strong>El método no aparece en el POS o no abre el datáfono.</strong> Verificar que el método esté asignado
-  al punto de venta, con <em>Integrar con = Credibanco</em>, y volver a entrar a la sesión.</li>
+<li style="margin-bottom:7px;"><strong>«Falta el cajero» o «Sesión no disponible».</strong> Iniciar sesión con un empleado o recargar el POS.</li>
+<li style="margin-bottom:7px;"><strong>«No se puede cerrar la caja».</strong> Hay pedidos sin validar con pagos de datáfono: validarlos o
+  anular los pagos.</li>
+<li style="margin-bottom:7px;">La consola del navegador (F12) indica las respuestas descartadas («respuesta de otra transacción
+  ignorada», con lo esperado y lo recibido en 42/53) sin datos de la tarjeta.</li>
 </ul>
 <h2>Limitaciones y pendientes</h2>
 <div class="lc-warn"><h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Limitaciones conocidas</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>Validación con el datáfono real pendiente.</strong> La base local tiene ventas aprobadas por un
-  datáfono (respuestas completas con franquicia, recibo y terminal), pero la anulación, la
-  recuperación y el cobro con propina no están validados de punta a punta con el terminal. Hay que
-  probarlos en cada tienda antes de habilitar el método.</li>
-<li style="margin-bottom:7px;"><strong>Propina cobrada.</strong> El monto de la línea aprobada es la posición 40, como en Odoo 17 (que sumaba
-  la 81, ausente en la respuesta de compra). La 80 es <em>Compra Neta</em>, no la propina, y en los pagos
-  Credibanco de producción siempre vale 0. Falta confirmar con un voucher real que la 40 de la
-  respuesta incluye la propina enviada en la 81.</li>
-<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> siempre, como en 17.</strong> El puente v1 no tiene TLS. Si el POS se abre por https (Odoo.sh),
-  el navegador de la tienda debe permitir <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> hacia la IP del puente, igual que en 17.</li>
-<li style="margin-bottom:7px;"><strong>Anular solo antes de validar.</strong> La anulación se dispara con la X de la línea aprobada (como en
-  17) o con <em>Reverse</em>, y solo en la pantalla de pago, antes de pulsar «Validar» (desde 19.0.1.0.4 un
-  cobro Credibanco no valida la orden solo, aunque la caja tenga <em>Validar órdenes de forma
-  automática</em>). Los pedidos de reembolso tampoco pasan por el datáfono ("El monto a pagar no puede ser igual o
-  menor a 0.").</li>
-<li style="margin-bottom:7px;"><strong>Clave de supervisor en pantalla.</strong> El aviso de anulación muestra «TECLA 6 -&gt; CLAVE 3141», igual
-  que 17 (decisión del usuario, 2026-11-23): la clave queda en el código y a la vista del cajero.</li>
-<li style="margin-bottom:7px;"><strong>Recuperación.</strong> Textos de 17, pero con «Más tarde» y hasta 3 intentos (decisión del usuario,
-  2026-11-23); en 17 no se podía posponer. Solo una aprobación (00) o un rechazo (02) cierran la
-  venta; cualquier otra respuesta cuenta como intento y la deja recuperable. Si el datáfono nunca
-  confirma, el cajero puede eliminar la línea declarando que verificó en el datáfono que no se aprobó.</li>
-<li style="margin-bottom:7px;"><strong>Respuestas compartidas.</strong> El puente reenvía cada respuesta a todas las conexiones abiertas. El
-  POS descarta una respuesta de venta si su caja (42) o su número de transacción (53) contradicen lo
-  enviado, y una aprobación de venta que no trae ninguna de las dos igual; en la anulación de un
-  pago aprobado, si su recibo (43) no coincide. Ceros a la izquierda, espacios y posiciones vacías no
-  cuentan (19.0.1.0.5). El cajero (83) no se compara. Las respuestas de recuperación y de anulación
-  de una venta en curso no traen esas referencias en el v1 y se aceptan tal cual; un mensaje
-  ilegible de otra caja corta la espera, pero la venta queda recuperable. Dos cajas sobre el mismo
-  puente pueden obligarse así a recuperar; lo seguro es un puente por datáfono.</li>
-<li style="margin-bottom:7px;"><strong>Formato del puente en cada tienda.</strong> Si un puente v1 corre con un <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>
-  distinto del suyo, sus claves fijas quedan corridas y la posición «53» trae otro dato: el POS
-  descartaría las aprobaciones y la consola diría «respuesta de otra transacción ignorada» con lo
-  esperado y lo recibido. En 17 no se notaba porque solo se leían 0, 1 y 40. Las 67 924 respuestas de
-  17 tienen la 53 bien; revisar la consola si una tienda deja de aprobar.</li>
-<li style="margin-bottom:7px;"><strong>Dos puentes en producción.</strong> El v1 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco:latest</code>, el de 17) devuelve en la compra 42,
-  53 y 83 y reenvía <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">""</code> cuando su cliente TEF no imprime <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">Response:</code>; el v2 (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">:v2</code>, julio 2026)
-  arma la respuesta con su <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>, no devuelve 53 ni 83 y responde <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">{"0":"99"}</code> cuando
-  falla. El POS acepta los dos formatos; conviene saber cuál corre en cada tienda (ver
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">auditoria/stg19/credibanco_prod19.sh</code>).</li>
-<li style="margin-bottom:7px;"><strong>Puente sin autenticación</strong> en la red local, y escribe en su salida estándar lo que recibe y lo
-  que responde el datáfono (incluidos datos de la tarjeta).</li>
-<li style="margin-bottom:7px;"><strong>Impuestos mixtos.</strong> Si el pedido tiene al menos un impuesto IVA, INC o Impoconsumo, los
-  impuestos de otros grupos (p. ej. <em>Redem</em>) no se informan y el cobro sigue sin aviso, como en 17.</li>
-<li style="margin-bottom:7px;"><strong>Cajero (83).</strong> Viaja el primer nombre del cajero; si pasa de 12 caracteres el cobro se rechaza
-  con el error de dígitos de 17 (p. ej. el usuario «Administrator» de una base nueva).</li>
-<li style="margin-bottom:7px;">Los códigos de error de E/S del puente (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">MSG_CODE_1</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">MSG_CODE_2</code>) no están mapeados porque no
-  se confirmó su código en la respuesta: salen con el mensaje genérico de rechazo.</li>
-<li style="margin-bottom:7px;"><strong>Interfaz.</strong> La lista <em>Credibanco Settings</em> muestra todos los métodos de pago sin filtrar, con
-  títulos en inglés (<em>Payment terminal name</em>, <em>Ip host POS</em>) y la acción se llama <em>Credibanco
-  Terminals</em>. En el formulario, el texto sobre el número de caja ocupa la columna de etiquetas y
-  deja <em>Espera de respuesta (s)</em> desalineado (ver captura). Los mensajes del POS están en español en
-  el código, sin traducción.</li>
+<li style="margin-bottom:7px;"><strong>Recuperación automática (función 00) sin habilitar.</strong> El DX4000 respondió <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">03</code> sin datos a la
+  recuperación por TCP/IP. El check queda apagado hasta que Credibanco confirme si el DX4000 la
+  responde y con qué campos. El puente ya arma la respuesta con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">OUTPUT_FIELDS_00</code> de
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code> (imagen <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dic_2026</code>); con una versión anterior del puente, la respuesta de la
+  función 00 llega con las posiciones corridas.</li>
+<li style="margin-bottom:7px;"><strong>Anular solo antes de validar.</strong> La anulación se hace desde la pantalla de pago, antes de pulsar
+  <em>Validar</em>. Los reembolsos no pasan por el datáfono (el monto a pagar sería ≤ 0). Mejora futura:
+  anular desde <em>Reembolso</em> enviando la anulación del pago original, el mismo día y antes del cierre
+  del datáfono.</li>
+<li style="margin-bottom:7px;"><strong>BRE-B no se anula.</strong> El adquirente rechaza la anulación de un pago BRE-B (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">02</code> / <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">XX</code>), así que
+  el POS no la envía.</li>
+<li style="margin-bottom:7px;"><strong>BRE-B en el ambiente de pruebas.</strong> El 11-12-2026 todas las compras BRE-B del ambiente de pruebas
+  fueron rechazadas por el autorizador, con el campo 80 en 0, en el total o en la compra neta. Está
+  consultado con Credibanco; el módulo sigue enviando el 80 en 0 como pide la especificación.</li>
+<li style="margin-bottom:7px;"><strong>Recarga con un pedido abierto.</strong> Una conciliación ya se reenvía al servidor con el pedido, así
+  que no reaparece al recargar. Quedan sin reproducir dos casos vistos con el servidor de Odoo
+  detenido: un pedido de mesa creado sin conexión que no apareció tras recargar, y una línea
+  Credibanco que desapareció después de conciliar «No aparece». En ninguno se cobró en el datáfono.</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendPaymentCancel</code></strong> armaría una anulación sin referencia del datáfono. Solo la llama el núcleo
+  y con la pantalla bloqueada durante la espera no hay forma de llegar a ella; queda por decidir si
+  se bloquea.</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> siempre, como en 17.</strong> El puente no tiene TLS. Si el POS se abre por https, el navegador
+  de la tienda debe permitir <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ws://</code> hacia el PC de la caja.</li>
+<li style="margin-bottom:7px;"><strong>Puente sin autenticación.</strong> Desde la imagen <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dic_2026</code> el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code> se publica solo en
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">127.0.0.1</code>; si el POS se abre desde otro equipo (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PUENTE_WS_IP=0.0.0.0</code>) queda abierto en la red
+  local sin autenticación.</li>
+<li style="margin-bottom:7px;"><strong>Un puente por caja.</strong> El puente reenvía cada respuesta a todas las conexiones abiertas; el POS
+  descarta las que no coinciden en caja (42) y transacción (53), pero dos cajas sobre el mismo
+  puente pueden obligarse a conciliar.</li>
+<li style="margin-bottom:7px;"><strong>Impuestos mixtos.</strong> Si el pedido tiene al menos un impuesto IVA, INC o Impoconsumo, los de otros
+  grupos no se informan y el cobro sigue, como en 17.</li>
+<li style="margin-bottom:7px;"><strong>Interfaz.</strong> La lista <em>Credibanco Settings</em> muestra todos los métodos de pago y algunos títulos en
+  inglés. Los mensajes del POS están en español en el código, sin traducción.</li>
 </ul>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Componentes</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_payment_methods.py</code>: terminal <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco</code> en la selección del núcleo, campos del
-  datáfono, validaciones, carga al POS (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">_load_pos_data_fields</code>), mapa de impuestos por grupo
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">get_credibanco_tax_map</code>) y reserva de números de transacción
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">reserve_credibanco_transaction_numbers</code>).</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_payment.py</code>: campos <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_*</code> del pago (aprobación, respuesta, venta pendiente,
-  valores enviados en 42/53/83, marca de anulación) y el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">create</code> que genera el desglose.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_payment_credibanco.py</code> y <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/data/fields_credibanco.json</code>: filas del desglose y
-  etiquetas de cada posición de la respuesta.</li>
+  datáfono (nombre, host, puerto, espera, recuperación automática), validaciones, carga al POS, mapa
+  de impuestos por grupo y RPC de la venta pendiente (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_set_pending</code>,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_clear_pending</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_get_pending</code>).</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_credibanco_pending.py</code>: venta pendiente por método (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos.credibanco.pending</code>, una por
+  datáfono). La escriben los RPC con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sudo</code> y bloqueo de fila; el POS solo la lee.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_payment.py</code>: campos <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_*</code> del pago (aprobación, franquicia, respuesta, venta
+  pendiente, 42/53/83 enviados, anulación, conciliación) y el sello
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_stamp_reconciliation</code>.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">models/pos_payment_credibanco.py</code> y <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/data/fields_credibanco.json</code>: desglose de la
+  respuesta y etiquetas de cada posición.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">wizard/</code>: <em>Agregar información</em>, solo para responsables del POS.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">views/</code>: menú <em>Credibanco Settings</em>, bloque del método de pago y bloque de la ficha del pago.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_protocol.js</code>: trama, LRC, límites por campo, lectura de
-  respuestas y mensajes por código. Sin dependencias de Odoo.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">views/</code>: bloque del método de pago, menú <em>Credibanco Settings</em>, grupos «Información del
+  datáfono» y «Conciliación» del pago, columna de franquicia y filtro «Conciliados manualmente».</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_protocol.js</code>: tramas 01/02/00, LRC, lectura de
+  respuestas, lista de rechazos definitivos, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">answerMatches</code> y mensajes por código. Sin
+  dependencias de Odoo.</li>
 <li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_transport.js</code>: WebSocket con espera, una petición a la
   vez y correlación de respuestas.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_terminal.js</code>: la terminal (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PaymentInterface</code>)
-  registrada como <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco</code>: venta, cancelación, anulación con línea negativa y recuperación.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/screens/payment_screen/</code>: recuperación al abrir la pantalla, bloqueos de borrado
-  y de validación, bloqueo de <em>Forzar terminación</em> y texto del botón (<em>Enviar a Datafono</em> /
-  <em>Recuperar venta</em>).</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/components/popups/text_list_popup/</code>: diálogo <em>Valores de la transacción</em>.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.0/pre-migration.py</code>: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">enable_pos_credibanco</code> → <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">use_payment_terminal</code>.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/19.0.1.0.5/post-migration.py</code>: espera de respuesta de 120 s o menos → 150 s.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">data/neutralize.sql</code>: en una base neutralizada (staging de Odoo.sh), métodos sin nombre de
-  terminal y con un host que no resuelve.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">api_credibanco-main/</code>: código, recursos (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tcpIp.ini</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tef.ini</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>,
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">functionsFields.ini</code>) y guía de instalación del puente. Odoo no lo carga.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tools/credibanco_fake_terminal.py</code>: simulador de datáfono para desarrollo
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">--outcome approved|rejected|no-answer|recover-then|bad-lrc</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">--selftest</code>). Odoo no lo carga.</li>
-<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">doc/historial_17/</code>: notas de la migración 16 → 17 (se conservan como historial).</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_terminal.js</code>: la terminal (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PaymentInterface</code>): venta,
+  resumen, aviso de espera, anulación con línea negativa, bloqueo por venta pendiente y recuperación
+  automática.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_reconcile.js</code> y
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">components/popups/credibanco_reconcile_popup/</code>: conciliación guiada de ventas y anulaciones.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/utils/payment/credibanco_integrity.js</code>: qué pedido tiene un pago Credibanco sin
+  resolver.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/services/pos_store_credibanco.js</code>: impide borrar esos pedidos y abre la
+  conciliación al arrancar el POS.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/components/popups/closing_popup/</code>: impide cerrar la caja con esos pedidos.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/src/app/screens/payment_screen/</code>: tipo de pago, bloqueos de borrado y de <em>Forzar
+  terminación</em>, y botones <em>Enviar a Datafono</em> / <em>Conciliar venta</em>.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">migrations/</code>: 19.0.1.0.0 (desde 17), 19.0.1.0.5 y 19.0.1.1.0 (espera de respuesta).</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">data/neutralize.sql</code>: en una base neutralizada, métodos sin nombre de terminal y con un host que
+  no resuelve.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tools/credibanco_fake_terminal.py</code>: simulador de datáfono para desarrollo (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">--outcome approved |
+  rejected | no-answer | pending | recover | bre-b | unknown-code | empty-answer | bad-lrc</code>,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">--selftest</code>). Odoo no lo carga.</li>
+<li style="margin-bottom:7px;"><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">doc/historial_17/</code>: notas de la migración 16 → 17.</li>
 </ul>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Notas para mantenimiento</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
-<li style="margin-bottom:7px;"><strong>La trama es la certificada.</strong> El número de caja (42 = sesión + cajero), el orden de los campos,
-  el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">0</code> de la posición 84, el LRC y el número de transacción (53 = sesión + número del pedido +
-  posición de la línea de pago) reproducen lo que enviaba Odoo 17. En 19 el número del pedido en el
-  navegador es el contador del dispositivo de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pos_reference</code> (el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sequence_number</code> del servidor
-  llega solo al sincronizar), que nunca se reinicia: se conservan solo los últimos dígitos que caben
-  en los 10 caracteres de la 53 (19.0.1.0.5; en 17 el número se reiniciaba con cada sesión). La
-  reserva de números por método (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">reserve_credibanco_transaction_numbers</code>) queda en el servidor sin
-  uso. No se rellenan ni se recortan los demás valores: el puente rellena cada campo a su longitud
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>) y un valor que no cabe se rechaza con mensaje.</li>
-<li style="margin-bottom:7px;"><strong>Valores por defecto.</strong> Host y puerto vacíos viajan como <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">localhost</code> y <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">8080</code>, igual que en 17
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">DEFAULTS17</code> en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_terminal.js</code>). El nombre de la terminal <strong>no</strong> tiene valor por
-  defecto (17 usaba <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">dataf001</code>): vacío, el POS no envía nada. No agregárselo: la higiene de staging y
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">data/neutralize.sql</code> lo vacían para que una base de pruebas no cobre en un datáfono real.</li>
-<li style="margin-bottom:7px;"><strong>Marca de venta pendiente.</strong> Se pone antes de enviar la venta y solo se quita con 00, con un
-  rechazo (02, 05, 06, 09–12, código sin mapear) o si la trama no salió. Sin respuesta, ilegible,
-  99, 03 y 13 la dejan. En la recuperación solo 00 y 02 la quitan. No volver a liberarla con
-  respuestas que no dicen nada de la venta: es lo que permitía cobrar dos veces.</li>
-<li style="margin-bottom:7px;"><strong>Correlación de respuestas.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">answerMatches</code> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">credibanco_protocol.js</code>) es la única regla para
-  aceptar o descartar una respuesta. No volver a comparar el 83: en 19.0.1.0.4 eso podía dejar en
-  «pendiente» ventas que el datáfono ya había contestado.</li>
-<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendPaymentReversal</code> devuelve <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> a propósito</strong> aunque la anulación se apruebe. Con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">true</code>
-  el núcleo dejaría la línea en 0 con estado <em>reversed</em>, y al cierre no habría asiento que
-  conciliar. Con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> queda el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">+X</code> original y la línea <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">-X</code> de la anulación.</li>
-<li style="margin-bottom:7px;"><strong>Anulación y recuperación repiten lo enviado.</strong> Leen 42/53/83 de los campos guardados en el
-  pago, no los recalculan desde la sesión.</li>
-<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">canForceDone</code></strong> (en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">payment_lines.js</code>) no lo llama ninguna plantilla del núcleo 19: el
-  bloqueo real de <em>Forzar terminación</em> es el parche de <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendForceDone</code> en <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">payment_screen.js</code>.</li>
-<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fastPayments</code> es <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code></strong>: el núcleo no envía la venta al agregar la línea, para dejar
-  ajustar un pago parcial.</li>
-<li style="margin-bottom:7px;"><strong>Overrides a vigilar</strong> en cada actualización del núcleo: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PaymentScreen.deletePaymentLine</code>,
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendForceDone</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">OrderPaymentValidation.askBeforeValidation</code> y la plantilla
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.PaymentScreenPaymentLines</code> (se reemplazan los botones de los estados <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">pending</code> y
-  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">retry</code>).</li>
-<li style="margin-bottom:7px;"><strong>Tests.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tests/test_pos_payment_method.py</code> tiene 41 pruebas de configuración, persistencia,
-  secuencias, anulación, desglose por <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">write</code>, migración de la espera, neutralización y mapa de
-  impuestos. El JS
-  del POS no tiene test automático: se valida a mano en el navegador o con el simulador
-  (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tools/credibanco_fake_terminal.py</code>, que devuelve exactamente lo enviado; los ecos alterados del
-  puente real se probaron en la versión 19.0.1.0.5 con un emulador del v1).</li>
+<li style="margin-bottom:7px;"><strong>La trama es la certificada.</strong> Venta <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">01,40,41,80,42,53,81,82,83,84</code>, anulación
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">02,42,43,53,83,0,0</code> y recuperación <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">00,</code>, con LRC en hexadecimal en mayúscula. No reordenar ni
+  rellenar campos: el puente los ajusta a su longitud (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">fields.ini</code>) y un valor que no cabe se
+  rechaza con mensaje.</li>
+<li style="margin-bottom:7px;"><strong>La venta pendiente solo se libera con una respuesta definitiva</strong> (00 o la lista blanca 02, 05,
+  06, 09–12, 15). Toda otra respuesta va a la conciliación. No liberar con respuestas que no dicen
+  nada de la venta: es lo que permitía cobrar dos veces.</li>
+<li style="margin-bottom:7px;"><strong>La conciliación siempre sincroniza el pedido</strong> (<code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">stampReconciliation</code> → <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">syncAllOrders</code>): al
+  recargar, Odoo 19 reemplaza los pedidos ya sincronizados por la copia del servidor, y un cambio
+  que solo vive en el navegador se pierde.</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">answerMatches</code></strong> es la única regla para aceptar o descartar una respuesta. No comparar el
+  cajero (83).</li>
+<li style="margin-bottom:7px;"><strong><code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendPaymentReversal</code> devuelve <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> a propósito</strong>: con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">true</code> el núcleo dejaría la línea en 0
+  con estado <em>reversed</em>; con <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">false</code> queda el <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">+X</code> original y la línea <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">-X</code> de la anulación.</li>
+<li style="margin-bottom:7px;"><strong>Overrides a vigilar</strong> en cada actualización del núcleo: <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PaymentScreen.addNewPaymentLine</code>,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">deletePaymentLine</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">sendForceDone</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">PosStore._onBeforeDeleteOrder</code>,
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">afterProcessServerData</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ClosePosPopup.closeSession</code> y la plantilla
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.PaymentScreenPaymentLines</code>.</li>
+<li style="margin-bottom:7px;"><strong>Tests.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tests/test_pos_payment_method.py</code> (configuración, venta pendiente con sesión abierta,
+  sello de conciliación, migración, neutralización, impuestos) y 44 pruebas Hoot en
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/tests/unit/</code> (tramas reales byte a byte, conciliación, terminal, recarga):
+  <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">/web/tests?filter=pos_api_credibanco</code>.</li>
 </ul></div>
 <div style="margin-top:36px;padding-top:14px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;"><b>Libertario Coffee Roasters</b><ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;">Libertario Coffee Roasters</li>

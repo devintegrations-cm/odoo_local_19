@@ -81,8 +81,8 @@ class PosPaymentMethod(models.Model):
              "is an approval with the same cash register and amount. Any other "
              "answer opens the guided reconciliation, as with this option off. "
              "Turn it on only after Credibanco confirms that the terminal "
-             "answers the recovery over TCP/IP and the bridge maps its answer "
-             "(OUTPUT_FIELDS_00).",
+             "answers the recovery over TCP/IP (the bridge maps its answer "
+             "from functionsFields.ini since image dic_2026).",
     )
 
     @api.constrains("credibanco_timeout")

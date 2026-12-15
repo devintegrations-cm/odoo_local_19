@@ -1,3 +1,30 @@
+## 19.0.1.1.0
+
+Recertificación con Credibanco para el datáfono **DX4000** (TEF 1.26 por TCP/IP, IMPLEMTEF-39420),
+probada con el equipo real el 10 y 11-12-2026.
+
+- **Trama 1.26**: venta con el campo 80 en 0, anulación con los campos 87/88 en `0`, LRC en
+  mayúscula. Lista blanca de rechazos definitivos (02, 05, 06, 09–12, 15); todo lo demás es
+  incierto.
+- **Venta pendiente en el servidor** (`pos.credibanco.pending`): se registra antes de enviar,
+  bloquea un segundo cobro en el mismo datáfono (también desde otra pestaña o sin servidor), el
+  borrado del pedido y el cierre de caja.
+- **Conciliación guiada con F1 Consulta** en lugar de la recuperación con la función 00, que el
+  DX4000 no responde con datos. Sello en el servidor de quién, cuándo, qué cajero y qué nota.
+- **Recuperación automática (función 00)** opcional, apagada por defecto, con la conciliación
+  guiada como respaldo.
+- **Recarga del POS**: la conciliación se reenvía al servidor con el pedido; antes reaparecía porque
+  Odoo 19 reemplaza los pedidos sincronizados por la copia del servidor.
+- **Flujo de caja de la certificación**: tipo de pago total/parcial, resumen «Valores de la
+  transacción», aviso de espera con los valores y cuenta regresiva, aprobación como notificación,
+  confirmación antes de anular, textos del DX4000 (F6 Anulación sin la clave en pantalla).
+- **BRE-B**: franquicia guardada en el pago; la anulación de un pago BRE-B se bloquea.
+- **Espera** de 160 s por defecto y mínimo 100 s; la migración sube los valores menores.
+- Nombre de terminal de máximo 12 caracteres sin «_»; cajero (83) recortado a 12; «Host del
+  puente» en lugar de «Host del datáfono».
+- Se eliminó la reserva de números de transacción por método (código sin uso).
+- Pruebas Hoot del JS del POS y simulador con los escenarios del DX4000.
+
 ## 19.0.1.0.5
 
 Specialized no registra aprobaciones del datáfono desde el pase a 19 (25-11-2026) mientras Zona G sí.
