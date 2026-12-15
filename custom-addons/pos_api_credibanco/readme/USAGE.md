@@ -88,6 +88,16 @@ responsable, cuándo y la nota. El filtro **Conciliados manualmente** de la list
 revisarlos. Un responsable del POS puede agregar un concepto al desglose con **Agregar
 información**.
 
+Del número de la tarjeta solo se guardan los **últimos 4 dígitos**. El BIN y la fecha de vencimiento
+que trae la respuesta no se guardan en el pago ni en el desglose (checklist de Credibanco).
+
+## Recibo del pedido
+
+Debajo de cada pago Credibanco aprobado, el recibo imprime el bloque del voucher con los datos que
+trae la respuesta: aprobación, recibo, RRN, terminal, comercio, dirección, franquicia, **tipo de
+cuenta** (*Crédito (CR)*, *Débito (DB)*), últimos 4, cuotas, fecha, hora, total e IVA. Solo salen los
+campos que llegan con valor. Una anulación imprime «Anulación de una venta Credibanco».
+
 ![Ficha del pago: respuesta del datáfono y conciliación](../static/description/08_pago_conciliado.png)
 
 ## Solución de problemas

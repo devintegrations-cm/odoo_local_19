@@ -50,9 +50,10 @@ nombre, en hexadecimal de dos dígitos en mayúscula (`computeLRC`).
 
 La respuesta es un **objeto JSON indexado por posición** (`parseAnswer` también acepta un arreglo).
 El POS lee: `0` código, `1` autorización, `40` total, `41` IVA, `42` caja, `43` recibo, `44` RRN,
-`45` terminal, `46`/`47` fecha y hora, `49` franquicia, `51` cuotas, `53` transacción, `54` últimos
-dígitos, `77`/`78` comercio y dirección, `83` cajero. El recibo se normaliza a 6 dígitos y la
-autorización a mayúscula.
+`45` terminal, `46`/`47` fecha y hora, `49` franquicia, `50` tipo de cuenta, `51` cuotas, `53`
+transacción, `54` últimos dígitos, `77`/`78` comercio y dirección, `83` cajero. El recibo se
+normaliza a 6 dígitos y la autorización a mayúscula. El BIN (`75`) y la fecha de vencimiento (`76`)
+se descartan antes de guardar (`withoutCardData` en el POS, `redact_card_data` en el servidor).
 
 ### Códigos
 
@@ -105,6 +106,10 @@ desde la consola del navegador:
 ```js
 odoo.__WOWL_DEBUG__.root.env.services.pos.models["pos.payment.method"].get(<id>).pos_websocket_port = 8090;
 ```
+
+El POS guarda ese cambio en los datos locales del navegador y **recargar no lo deshace**: al terminar
+de usar el simulador hay que devolver el puerto del puente con la misma línea (`= "8080"`). Si no, el
+cobro real falla con «Error en la petición al datafono» y el puente no registra ninguna conexión.
 
 ## Pruebas
 

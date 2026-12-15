@@ -11,6 +11,7 @@ import {
     getChargedAmount,
     taxBreakdown,
     TAX_KINDS,
+    withoutCardData,
 } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 
 // Tramas y respuestas reales del laboratorio de certificación DX4000
@@ -308,4 +309,14 @@ test("cashierCode: primer nombre, recortado a 12 y sin bloquear el cobro (83)", 
     expect(cashierCode("  Maximilianoooo  Rojas ")).toBe("Maximilianoo");
     expect(cashierCode("")).toBe("");
     expect(cashierCode(null)).toBe("");
+});
+
+test("withoutCardData: la línea no guarda BIN (75) ni vencimiento (76)", () => {
+    const answer = { 0: "00", 1: "A12345", 54: "4242", 75: "411111", 76: "2912", 77: "X" };
+    const kept = withoutCardData(answer);
+    expect(Object.keys(kept).sort()).toEqual(["0", "1", "54", "77"]);
+    expect(kept["54"]).toBe("4242");
+    // No cambia el objeto original: el voucher del recibo se arma con él.
+    expect(answer["75"]).toBe("411111");
+    expect(withoutCardData(null)).toBe(null);
 });

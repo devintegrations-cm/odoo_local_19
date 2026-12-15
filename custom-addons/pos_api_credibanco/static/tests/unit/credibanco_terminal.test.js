@@ -184,6 +184,7 @@ test("_voucherText: bloque del voucher de la prueba 18 en el recibo (A-6)", () =
     expect(receipt).toInclude("Comercio: 030000001");
     expect(receipt).toInclude("Dirección: Calle 13 50-27");
     expect(receipt).toInclude("Franquicia: VISA");
+    expect(receipt).toInclude("Tipo de cuenta: Débito (DB)");
     expect(receipt).toInclude("Últimos 4: 5904");
     expect(receipt).toInclude("Fecha: 261210");
     expect(receipt).toInclude("Hora: 1151");
@@ -193,6 +194,18 @@ test("_voucherText: bloque del voucher de la prueba 18 en el recibo (A-6)", () =
     expect(receipt).toInclude("IVA: $\u00a01.597");
     expect(receipt).not.toInclude("000000011000");
     expect(receipt).not.toInclude("000000001597");
+});
+
+test("_voucherText: tipo de cuenta (50) junto a la franquicia (checklist módulo 3)", () => {
+    const iface = Object.create(PaymentCredibanco.prototype);
+    expect(iface._voucherText({ "49": "VISA", "50": "CR" })).toBe(
+        "Franquicia: VISA\nTipo de cuenta: Crédito (CR)"
+    );
+    expect(iface._voucherText({ "49": "BRE-B", "50": "db" })).toInclude(
+        "Tipo de cuenta: Débito (DB)"
+    );
+    expect(iface._voucherText({ "50": "AH" })).toBe("Tipo de cuenta: AH");
+    expect(iface._voucherText({ "50": "  " })).toBe("");
 });
 
 test("_voucherText: sin montos ni campos vacíos no inventa filas", () => {

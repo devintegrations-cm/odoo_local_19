@@ -11,6 +11,7 @@ import {
     normalizeAuthorization,
     normalizeReceipt,
     readJson,
+    withoutCardData,
 } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 import { CredibancoReconcilePopup } from "@pos_api_credibanco/app/components/popups/credibanco_reconcile_popup/credibanco_reconcile_popup";
 
@@ -396,7 +397,7 @@ export async function reconcileSalePending(pos, line, terminal) {
             terminal._applyApprovedSale(line, values);
         } else {
             line.credibanco_approval_number = values[ANSWER.AUTHORIZATION_CODE];
-            line.credibanco_response = JSON.stringify(values);
+            line.credibanco_response = JSON.stringify(withoutCardData(values));
         }
         line.credibanco_pending_sale = "";
         // M-2: la línea queda aprobada antes de sincronizar el pedido: si la

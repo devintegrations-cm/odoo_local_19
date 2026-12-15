@@ -39,6 +39,7 @@ import {
     protocolField,
     readJson,
     taxBreakdown,
+    withoutCardData,
 } from "@pos_api_credibanco/app/utils/payment/credibanco_protocol";
 
 /**
@@ -450,7 +451,7 @@ export class PaymentCredibanco extends PaymentInterface {
         // Ya anulada: sin «Reverse» del núcleo (la X tampoco se ofrece).
         originalLine.can_be_reversed = false;
         if (answerValues) {
-            anulation.credibanco_response = JSON.stringify(answerValues);
+            anulation.credibanco_response = JSON.stringify(withoutCardData(answerValues));
         }
         const approval = originalLine.credibanco_approval_number || "";
         anulation.credibanco_approval_number = approval
@@ -637,7 +638,7 @@ export class PaymentCredibanco extends PaymentInterface {
         if (franchise) {
             line.credibanco_franchise = String(franchise).trim();
         }
-        line.credibanco_response = JSON.stringify(values);
+        line.credibanco_response = JSON.stringify(withoutCardData(values));
         // MOD-8/A-6: el recibo de la caja imprime el bloque del voucher que la
         // venta aprobada trae en la respuesta (OUTPUT_FIELDS_01 del puente).
         const receipt = this._voucherText(values);
@@ -653,6 +654,16 @@ export class PaymentCredibanco extends PaymentInterface {
      * MOD-8/A-6: bloque del voucher en el recibo, con los campos de la venta
      * aprobada. Solo se imprimen los que viajan con valor.
      */
+    /**
+     * Tipo de cuenta (50) para el recibo: los dos códigos de la especificación
+     * TEF 1.15 se muestran con su nombre; cualquier otro, tal como llega.
+     */
+    _accountType(raw) {
+        const code = String(raw ?? "").trim().toUpperCase();
+        const names = { CR: _t("Crédito"), DB: _t("Débito") };
+        return names[code] ? `${names[code]} (${code})` : code;
+    }
+
     _voucherText(values) {
         // Los montos de la respuesta llegan con 12 dígitos y ceros a la
         // izquierda («000000011000»): en el recibo van como pesos, no como
@@ -670,6 +681,7 @@ export class PaymentCredibanco extends PaymentInterface {
             [_t("Comercio"), values[ANSWER.MERCHANT]],
             [_t("Dirección"), values[ANSWER.ADDRESS]],
             [_t("Franquicia"), values[ANSWER.FRANCHISE]],
+            [_t("Tipo de cuenta"), this._accountType(values[ANSWER.ACCOUNT_TYPE])],
             [_t("Últimos 4"), values[ANSWER.LAST_DIGITS]],
             [_t("Cuotas"), values[ANSWER.INSTALLMENTS]],
             [_t("Fecha"), values[ANSWER.DATE]],

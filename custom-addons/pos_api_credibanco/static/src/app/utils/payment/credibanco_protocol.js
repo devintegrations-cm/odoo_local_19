@@ -33,6 +33,24 @@ export function readJson(raw) {
     }
 }
 
+/**
+ * Datos de la tarjeta que la respuesta trae y el comercio no debe guardar:
+ * BIN (75) y fecha de vencimiento (76). El checklist de Credibanco
+ * (IMP318-FT007, módulo 3) permite como máximo los 4 últimos dígitos (54).
+ * El servidor también los quita al guardar el pago.
+ */
+export const CARD_DATA_POSITIONS = new Set(["75", "76"]);
+
+/** Respuesta del datáfono lista para guardar en la línea: sin 75 ni 76. */
+export function withoutCardData(values) {
+    if (!values || typeof values !== "object") {
+        return values;
+    }
+    return Object.fromEntries(
+        Object.entries(values).filter(([position]) => !CARD_DATA_POSITIONS.has(position))
+    );
+}
+
 /** Odoo 17: pesos colombianos sin decimales (igual que la línea del POS). */
 export function formatMoney(value) {
     return new Intl.NumberFormat("es-CO", {
@@ -130,6 +148,9 @@ export const ANSWER = {
     TRANSACTION_NUMBER: "53",
     // Card franchise of the sale (MOD-4): BRE-B must never be sent an anulación.
     FRANCHISE: "49",
+    // Tipo de cuenta (2 caracteres, p. ej. CR, DB): el checklist de Credibanco
+    // pide que la factura del POS lo muestre junto al pago con tarjeta.
+    ACCOUNT_TYPE: "50",
     INSTALLMENTS: "51",
     LAST_DIGITS: "54",
     MERCHANT: "77",

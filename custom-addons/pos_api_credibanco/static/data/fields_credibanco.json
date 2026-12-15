@@ -46,7 +46,7 @@
     "64":"Correo Electronico",
     "65":"ID. Producto",
     "75":"BIN de la Tarjeta",
-    "76":"Hora de la transacción",
+    "76":"Fecha de vencimiento de la tarjeta",
     "77":"Código único del comercio",
     "78":"Dirección del Establecimiento",
     "79":"Label",

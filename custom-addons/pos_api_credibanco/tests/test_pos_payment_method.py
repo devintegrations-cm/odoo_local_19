@@ -301,6 +301,41 @@ class TestPosApiCredibanco(TransactionCase):
 
         self.assertEqual(payment.credibanco_extra_info.mapped("credibancoValue"), ["M777"])
 
+    def test_card_bin_and_expiry_are_never_stored(self):
+        """Credibanco checklist IMP318-FT007, module 3: at most the last 4
+        digits (54). BIN (75) and expiry date (76) leave neither the raw
+        answer nor the breakdown."""
+        answer = self._answer(**{"54": "4242", "75": "411111", "76": "2912"})
+
+        payment = self._payment(credibanco_response=json.dumps(answer))
+
+        stored = json.loads(payment.credibanco_response)
+        self.assertNotIn("75", stored)
+        self.assertNotIn("76", stored)
+        self.assertEqual(stored.get("54"), "4242")
+        values = payment.credibanco_extra_info.mapped("credibancoValue")
+        self.assertNotIn("411111", values)
+        self.assertNotIn("2912", values)
+        self.assertIn("4242", values)
+
+    def test_card_data_is_dropped_when_the_answer_arrives_as_a_write(self):
+        payment = self._payment(credibanco_pending_sale="{}")
+
+        payment.write({
+            "credibanco_response": json.dumps(self._answer(**{"75": "411111", "76": "2912"})),
+        })
+
+        self.assertNotIn("411111", payment.credibanco_response)
+        self.assertNotIn("2912", payment.credibanco_response)
+        self.assertNotIn("411111", payment.credibanco_extra_info.mapped("credibancoValue"))
+
+    def test_card_data_is_dropped_from_a_malformed_answer(self):
+        payment = self._payment(credibanco_response='{"0":"00","75":"411111","76":"2912"')
+
+        self.assertTrue(payment.exists())
+        self.assertNotIn("411111", payment.credibanco_response)
+        self.assertNotIn("2912", payment.credibanco_response)
+
     # ------------------------------------------------------------------
     # Manual completion ("Agregar información")
     # ------------------------------------------------------------------
@@ -313,6 +348,9 @@ class TestPosApiCredibanco(TransactionCase):
         )["credibancoExtraField"]["selection"]
 
         self.assertIn(("Código de autorización", "Código de autorización"), selection)
+        offered = {label for label, _name in selection}
+        self.assertNotIn("BIN de la Tarjeta", offered)
+        self.assertNotIn("Fecha de vencimiento de la tarjeta", offered)
 
     def test_extra_info_wizard_adds_a_row_to_the_payment(self):
         payment = self._payment()

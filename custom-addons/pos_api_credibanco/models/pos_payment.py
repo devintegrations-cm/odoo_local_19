@@ -7,6 +7,7 @@ from .pos_payment_credibanco import (
     APPROVAL_CODE_POSITION,
     FRANCHISE_POSITION,
     TRANSACTION_ID_POSITION,
+    redact_card_data,
 )
 
 
@@ -141,7 +142,10 @@ class PosPayment(models.Model):
         payload would be rejected.  Turning the raw answer into readable rows
         therefore happens here, once, for every path that creates a payment.
         """
-        vals_list = [self._credibanco_strip_audit(vals) for vals in vals_list]
+        vals_list = [
+            self._credibanco_redact(self._credibanco_strip_audit(vals))
+            for vals in vals_list
+        ]
         payments = super().create(vals_list)
         for payment, vals in zip(payments, vals_list):
             if vals.get("credibanco_response"):
@@ -159,7 +163,7 @@ class PosPayment(models.Model):
         but no breakdown and no voucher number. Rows added by hand (wizard) are
         never duplicated: only a payment without rows is materialised.
         """
-        vals = self._credibanco_strip_audit(vals)
+        vals = self._credibanco_redact(self._credibanco_strip_audit(vals))
         result = super().write(vals)
         if vals.get("credibanco_response"):
             for payment in self.filtered(lambda p: not p.credibanco_extra_info):
@@ -219,6 +223,17 @@ class PosPayment(models.Model):
         "credibanco_reconciled_at",
         "credibanco_reconciled_cashier",
     )
+
+    def _credibanco_redact(self, vals):
+        """Never store the card BIN (75) or expiry date (76) of the answer.
+
+        Done here and not only in the register: a register with the previous
+        JavaScript still cached, or any other client, synchronises the answer
+        through these same create/write calls.
+        """
+        if vals.get("credibanco_response"):
+            vals = dict(vals, credibanco_response=redact_card_data(vals["credibanco_response"]))
+        return vals
 
     def _credibanco_strip_audit(self, vals):
         """Drop the audit values a synchronised order must not set (R-11).

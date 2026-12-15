@@ -1,3 +1,15 @@
+## 19.0.1.1.1
+
+Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, módulo 3).
+
+- **Datos de la tarjeta**: el pago ya no guarda el BIN (75) ni la fecha de vencimiento (76) de la
+  respuesta del datáfono, ni en la respuesta guardada ni en el desglose; se conservan los últimos 4
+  (54). Lo hace el servidor al crear o actualizar el pago (cubre una caja con el JavaScript anterior)
+  y también la línea del POS. Los pagos anteriores no se modifican.
+- **Etiqueta del 76**: «Fecha de vencimiento de la tarjeta» (decía «Hora de la transacción»).
+- **Recibo**: el bloque del voucher imprime el **tipo de cuenta** (50), p. ej. *Crédito (CR)* o
+  *Débito (DB)*, junto a la franquicia.
+
 ## 19.0.1.1.0
 
 Recertificación con Credibanco para el datáfono **DX4000** (TEF 1.26 por TCP/IP, IMPLEMTEF-39420),

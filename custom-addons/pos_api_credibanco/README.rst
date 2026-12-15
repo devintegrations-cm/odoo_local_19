@@ -275,6 +275,17 @@ responsable, cuándo y la nota. El filtro **Conciliados manualmente** de la list
 revisarlos. Un responsable del POS puede agregar un concepto al desglose con **Agregar
 información**.
 
+Del número de la tarjeta solo se guardan los **últimos 4 dígitos**. El BIN y la fecha de vencimiento
+que trae la respuesta no se guardan en el pago ni en el desglose (checklist de Credibanco).
+
+Recibo del pedido
+-----------------
+
+Debajo de cada pago Credibanco aprobado, el recibo imprime el bloque del voucher con los datos que
+trae la respuesta: aprobación, recibo, RRN, terminal, comercio, dirección, franquicia, **tipo de
+cuenta** (*Crédito (CR)*, *Débito (DB)*), últimos 4, cuotas, fecha, hora, total e IVA. Solo salen los
+campos que llegan con valor. Una anulación imprime «Anulación de una venta Credibanco».
+
 .. figure:: ../static/description/08_pago_conciliado.png
    :alt: Ficha del pago: respuesta del datáfono y conciliación
 
@@ -408,12 +419,25 @@ Notas para mantenimiento
   ``afterProcessServerData``, ``ClosePosPopup.closeSession`` y la plantilla
   ``point_of_sale.PaymentScreenPaymentLines``.
 - **Tests.** ``tests/test_pos_payment_method.py`` (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 44 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos) y 46 pruebas Hoot en
   ``static/tests/unit/`` (tramas reales byte a byte, conciliación, terminal, recarga):
   ``/web/tests?filter=pos_api_credibanco``.
 
 Changelog
 =========
+
+19.0.1.1.1
+----------
+
+Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, módulo 3).
+
+- **Datos de la tarjeta**: el pago ya no guarda el BIN (75) ni la fecha de vencimiento (76) de la
+  respuesta del datáfono, ni en la respuesta guardada ni en el desglose; se conservan los últimos 4
+  (54). Lo hace el servidor al crear o actualizar el pago (cubre una caja con el JavaScript anterior)
+  y también la línea del POS. Los pagos anteriores no se modifican.
+- **Etiqueta del 76**: «Fecha de vencimiento de la tarjeta» (decía «Hora de la transacción»).
+- **Recibo**: el bloque del voucher imprime el **tipo de cuenta** (50), p. ej. *Crédito (CR)* o
+  *Débito (DB)*, junto a la franquicia.
 
 19.0.1.1.0
 ----------
