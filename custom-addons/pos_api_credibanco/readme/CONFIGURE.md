@@ -15,7 +15,7 @@ con una sesión de caja abierta: cerrar las sesiones antes.
    **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
    caja (`localhost` si el POS se abre en el mismo PC). Esa IP debe ser fija o tener una reserva DHCP.
    **Puerto**: el del WebSocket del puente, `8080`.
-3. **Espera de respuesta (s)**: `160` por defecto, mínimo `100`. Debe cubrir lo que el cliente TEF
+3. **Espera de respuesta (s)**: `160` por defecto, mínimo `160`. Debe cubrir lo que el cliente TEF
    puede esperar al datáfono (`SHORT_TIMEOUT` + `LONG_TIMEOUT` de `tef.ini`) para que el primero en
    rendirse sea el datáfono y el cajero vea su respuesta.
    **Recuperación automática (función 00)**: dejarla **apagada** hasta que Credibanco confirme que

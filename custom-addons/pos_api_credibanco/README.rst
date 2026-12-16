@@ -126,7 +126,7 @@ con una sesión de caja abierta: cerrar las sesiones antes.
    **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
    caja (``localhost`` si el POS se abre en el mismo PC). Esa IP debe ser fija o tener una reserva DHCP.
    **Puerto**: el del WebSocket del puente, ``8080``.
-3. **Espera de respuesta (s)**: ``160`` por defecto, mínimo ``100``. Debe cubrir lo que el cliente TEF
+3. **Espera de respuesta (s)**: ``160`` por defecto, mínimo ``160``. Debe cubrir lo que el cliente TEF
    puede esperar al datáfono (``SHORT_TIMEOUT`` + ``LONG_TIMEOUT`` de ``tef.ini``) para que el primero en
    rendirse sea el datáfono y el cajero vea su respuesta.
    **Recuperación automática (función 00)**: dejarla **apagada** hasta que Credibanco confirme que
@@ -463,7 +463,7 @@ Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, 
   aprobación, recibo, RRN, fecha y, en crédito, cuotas. Antes era texto plano centrado después del
   pie, con comercio, dirección, terminal e IVA.
 - **Ajuste nuevo** *Voucher Credibanco en el recibo* (Ajustes › Facturas y recibos, por punto de
-  venta, activado por defecto) para las tiendas que entregan el voucher del datáfono o por SMS.
+  venta, apagado por defecto) para las tiendas que entregan el voucher del datáfono o por SMS.
 
 19.0.1.1.0
 ----------
@@ -487,7 +487,7 @@ probada con el equipo real el 10 y 11-12-2026.
   transacción», aviso de espera con los valores y cuenta regresiva, aprobación como notificación,
   confirmación antes de anular, textos del DX4000 (F6 Anulación sin la clave en pantalla).
 - **BRE-B**: franquicia guardada en el pago; la anulación de un pago BRE-B se bloquea.
-- **Espera** de 160 s por defecto y mínimo 100 s; la migración sube los valores menores.
+- **Espera** de 160 s por defecto y mínimo 160 s; la migración sube los valores menores.
 - Nombre de terminal de máximo 12 caracteres sin «_»; cajero (83) recortado a 12; «Host del
   puente» en lugar de «Host del datáfono».
 - Se eliminó la reserva de números de transacción por método (código sin uso).

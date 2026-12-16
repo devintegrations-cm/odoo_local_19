@@ -318,12 +318,6 @@ async function stampReconciliation(pos, lines, note, manual, cashier = null) {
 // ------------------------------------------------------------------
 
 /**
- * Abrir la conciliación guiada de `line` y aplicar lo que el cajero elige.
- *
- * @returns {Promise<Boolean>} true solo cuando la compra quedó registrada
- *   como aprobada (el llamador puede tratarla como un cobro exitoso).
- */
-/**
  * Recuperación automática (función 00) aprobada: el datáfono devolvió la venta
  * y coincide con lo enviado (lo verifica `terminal._autoRecoverSale`). Se
  * registra como un cobro del terminal, sin intervención del cajero; la nota
@@ -349,6 +343,12 @@ export async function applyRecoveredSale(pos, line, terminal, values) {
     return true;
 }
 
+/**
+ * Abrir la conciliación guiada de `line` y aplicar lo que el cajero elige.
+ *
+ * @returns {Promise<Boolean>} true solo cuando la compra quedó registrada
+ *   como aprobada (el llamador puede tratarla como un cobro exitoso).
+ */
 export async function reconcileSalePending(pos, line, terminal) {
     const method = line.payment_method_id;
     const positions = readJson(line.credibanco_pending_sale) || {};
