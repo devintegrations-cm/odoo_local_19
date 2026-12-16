@@ -15,7 +15,7 @@ sale:
 * Extra terminal information stored per payment, and manual completion by a
   POS manager.
 ''',
-    'author': "Libertario Coffee Roasters",
+    'author': "Miguel Bolivar, Libertario Coffee Roasters",
     'website': "https://www.libertariocoffee.com",
     'category': 'Sales/Point of Sale',
     'depends': ['point_of_sale'],
