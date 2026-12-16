@@ -31,6 +31,17 @@ un pago aprobado desde la línea y cobrar por otro medio antes de pulsar *Valida
 
 ![Ajustes del punto de venta: validación automática apagada](../static/description/02_validar_automatica.png)
 
+## Voucher en el recibo
+
+En *Punto de venta › Configuración › Ajustes*, sección **Facturas y recibos**, la casilla **Voucher
+Credibanco en el recibo** (activada por defecto) imprime debajo de cada pago con tarjeta los datos
+del voucher: franquicia, últimos 4, aprobación, recibo, RRN, fecha y, en crédito, las cuotas.
+Apagarla en las tiendas que entregan el voucher que imprime el datáfono o lo envían por SMS: el
+recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto. Como todos los
+ajustes del POS, se aplica al abrir la siguiente sesión de caja.
+
+![Ajustes del punto de venta: voucher Credibanco en el recibo](../static/description/09_voucher_recibo.png)
+
 ## Lo que no se configura
 
 - **Número de caja** (posición 42): se compone al cobrar como *id de la sesión* + *id del cajero*,

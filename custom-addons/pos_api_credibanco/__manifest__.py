@@ -24,6 +24,7 @@ sale:
         'views/pos_payment_method_credibanco_views.xml',
         'views/pos_payment_views_credibanco.xml',
         'views/pos_settings_credibanco.xml',
+        'views/res_config_settings_views.xml',
         'wizard/credibanco_extra_info_wizard.xml',
     ],
     'images': [
@@ -35,6 +36,7 @@ sale:
         'static/description/06_conciliacion.png',
         'static/description/07_conciliacion_aprobada.png',
         'static/description/08_pago_conciliado.png',
+        'static/description/09_voucher_recibo.png',
     ],
     'assets': {
         'point_of_sale._assets_pos': [
@@ -53,9 +55,12 @@ sale:
             'pos_api_credibanco/static/src/app/utils/payment/credibanco_terminal.js',
             'pos_api_credibanco/static/src/app/screens/payment_screen/payment_screen.js',
             'pos_api_credibanco/static/src/app/services/pos_store_credibanco.js',
+            'pos_api_credibanco/static/src/app/screens/receipt_screen/order_receipt_credibanco.js',
+            'pos_api_credibanco/static/src/app/screens/receipt_screen/order_receipt_credibanco.xml',
             'pos_api_credibanco/static/src/app/components/popups/closing_popup/close_pos_popup_credibanco.js',
             'pos_api_credibanco/static/src/css/notification_override.css',
             'pos_api_credibanco/static/src/css/text_list_popup.css',
+            'pos_api_credibanco/static/src/css/order_receipt_credibanco.css',
         ],
         # Hoot: se ejecutan desde /web/tests en el navegador. El código del
         # módulo ya entra por point_of_sale._assets_pos (via assets_prod del

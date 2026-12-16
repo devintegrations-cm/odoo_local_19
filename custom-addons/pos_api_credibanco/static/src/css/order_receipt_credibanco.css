@@ -1,0 +1,33 @@
+/* Voucher Credibanco en el recibo: compacto y a la izquierda, debajo de su
+   línea de pago, para un rollo de 80 mm. */
+
+/* Separa el pago con voucher del resumen de la orden (total, cambio). */
+.pos-receipt .paymentlines:has(.credibanco-voucher) {
+    margin-top: 10px;
+}
+.pos-receipt .credibanco-voucher {
+    /* El monto del pago flota a la derecha en la línea del núcleo: el bloque
+       empieza debajo, no al lado. */
+    clear: both;
+    margin: 4px 0 6px 8px;
+    font-size: 60%;
+    line-height: 1.3;
+    text-align: left;
+}
+.pos-receipt .credibanco-voucher .cb-card {
+    display: flex;
+    gap: 8px;
+    font-weight: bold;
+}
+.pos-receipt .credibanco-voucher .cb-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 8px;
+}
+.pos-receipt .credibanco-voucher .cb-pair {
+    display: flex;
+    gap: 6px;
+}
+.pos-receipt .credibanco-voucher .cb-label {
+    min-width: 3.4em;
+}

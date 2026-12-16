@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <!-- Ajustes del punto de venta › Facturas y recibos, junto al recibo básico. -->
+    <record id="res_config_settings_view_form_credibanco_receipt" model="ir.ui.view">
+        <field name="name">res.config.settings.view.form.credibanco.receipt</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="point_of_sale.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//setting[@id='basic_receipt']" position="after">
+                <setting id="credibanco_receipt_voucher"
+                         help="Imprimir debajo de cada pago con tarjeta los datos del voucher del datáfono (franquicia, últimos 4, aprobación, recibo, RRN y fecha). Apagado, el recibo muestra solo el tipo de tarjeta y el monto.">
+                    <field name="pos_credibanco_receipt_voucher"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

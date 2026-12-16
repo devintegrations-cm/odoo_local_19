@@ -7,8 +7,13 @@ Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, 
   (54). Lo hace el servidor al crear o actualizar el pago (cubre una caja con el JavaScript anterior)
   y también la línea del POS. Los pagos anteriores no se modifican.
 - **Etiqueta del 76**: «Fecha de vencimiento de la tarjeta» (decía «Hora de la transacción»).
-- **Recibo**: el bloque del voucher imprime el **tipo de cuenta** (50), p. ej. *Crédito (CR)* o
-  *Débito (DB)*, junto a la franquicia.
+- **Recibo**: el pago Credibanco se titula por el **tipo de cuenta** (50): *Tarjeta crédito*,
+  *Tarjeta débito* o *Transferencia BRE-B*, en lugar del nombre interno del método. El voucher sale
+  debajo de su línea y antes del pie, en dos columnas y letra pequeña, solo con franquicia, últimos 4,
+  aprobación, recibo, RRN, fecha y, en crédito, cuotas. Antes era texto plano centrado después del
+  pie, con comercio, dirección, terminal e IVA.
+- **Ajuste nuevo** *Voucher Credibanco en el recibo* (Ajustes › Facturas y recibos, por punto de
+  venta, activado por defecto) para las tiendas que entregan el voucher del datáfono o por SMS.
 
 ## 19.0.1.1.0
 

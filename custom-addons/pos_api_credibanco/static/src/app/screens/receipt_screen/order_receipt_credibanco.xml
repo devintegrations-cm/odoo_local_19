@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <!--
+        Pago Credibanco en el recibo: el título dice el tipo de tarjeta en lugar
+        del nombre interno del método y, si el punto de venta lo pide (Ajustes ›
+        Facturas y recibos), el voucher va debajo de la línea, antes del pie.
+        Reemplaza el texto plano que el núcleo imprime después del pie
+        (line.ticket), que se sigue guardando para el backend.
+    -->
+    <t t-name="pos_api_credibanco.OrderReceipt" t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('paymentlines')]/t[@t-esc='line.payment_method_id.name']" position="replace">
+            <t t-set="cbVoucher" t-value="credibancoVoucher(line)"/>
+            <t t-esc="cbVoucher ? cbVoucher.title : line.payment_method_id.name"/>
+        </xpath>
+        <xpath expr="//div[hasclass('paymentlines')]" position="inside">
+            <div t-if="cbVoucher and cbVoucher.details" class="credibanco-voucher">
+                <div t-if="cbVoucher.details.franchise or cbVoucher.details.last4" class="cb-card">
+                    <span t-esc="cbVoucher.details.franchise"/>
+                    <span t-esc="cbVoucher.details.last4"/>
+                </div>
+                <div t-if="cbVoucher.details.pairs.length" class="cb-grid">
+                    <t t-foreach="cbVoucher.details.pairs" t-as="pair" t-key="pair_index">
+                        <div class="cb-pair">
+                            <span class="cb-label" t-esc="pair[0]"/>
+                            <span class="cb-value" t-esc="pair[1]"/>
+                        </div>
+                    </t>
+                </div>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('after-footer')]//t[@t-if='line.ticket']" position="attributes">
+            <attribute name="t-if">line.ticket and !credibancoVoucher(line)</attribute>
+        </xpath>
+    </t>
+</templates>

@@ -96,6 +96,6 @@
   `afterProcessServerData`, `ClosePosPopup.closeSession` y la plantilla
   `point_of_sale.PaymentScreenPaymentLines`.
 - **Tests.** `tests/test_pos_payment_method.py` (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 46 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos) y 49 pruebas Hoot en
   `static/tests/unit/` (tramas reales byte a byte, conciliación, terminal, recarga):
   `/web/tests?filter=pos_api_credibanco`.

@@ -93,10 +93,16 @@ que trae la respuesta no se guardan en el pago ni en el desglose (checklist de C
 
 ## Recibo del pedido
 
-Debajo de cada pago Credibanco aprobado, el recibo imprime el bloque del voucher con los datos que
-trae la respuesta: aprobación, recibo, RRN, terminal, comercio, dirección, franquicia, **tipo de
-cuenta** (*Crédito (CR)*, *Débito (DB)*), últimos 4, cuotas, fecha, hora, total e IVA. Solo salen los
-campos que llegan con valor. Una anulación imprime «Anulación de una venta Credibanco».
+Un pago Credibanco aparece en el recibo con el tipo de pago que entiende el cliente, según el tipo de
+cuenta que devuelve el datáfono: **Tarjeta crédito**, **Tarjeta débito**, **Transferencia BRE-B** o,
+sin ese dato, **Pago con tarjeta**; no con el nombre interno del método. Una anulación dice, por
+ejemplo, «Anulación tarjeta débito».
+
+Si el punto de venta lo tiene activado (ver *Configuración*), debajo del pago y antes del pie va el
+voucher en letra pequeña y en dos columnas, solo con lo que sirve para un reclamo: franquicia,
+últimos 4, aprobación, recibo, RRN, fecha y hora y, en crédito, las cuotas. No se imprimen el código
+ni la dirección del comercio, la terminal ni el IVA del pago (ya está en la factura). Un pago
+conciliado a mano muestra la aprobación y el recibo digitados.
 
 ![Ficha del pago: respuesta del datáfono y conciliación](../static/description/08_pago_conciliado.png)
 

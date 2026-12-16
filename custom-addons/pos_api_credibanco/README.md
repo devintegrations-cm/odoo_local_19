@@ -132,6 +132,7 @@ las tramas reales byte a byte, la lectura de respuestas, la conciliación, la te
 | `static/src/app/components/popups/` | Diálogo de conciliación, resumen de valores, bloqueo del cierre |
 | `static/src/app/services/pos_store_credibanco.js` | Bloqueo de borrado y conciliación al arrancar |
 | `static/src/app/screens/payment_screen/` | Tipo de pago, botones y bloqueos de la línea |
+| `static/src/app/screens/receipt_screen/` | Título del pago por tipo de tarjeta y voucher en el recibo (ajuste `credibanco_receipt_voucher` de `pos.config`) |
 | `models/pos_payment_methods.py` | Campos del datáfono, validaciones, impuestos, RPC de la pendiente |
 | `models/pos_credibanco_pending.py` | Venta pendiente por método |
 | `models/pos_payment.py`, `models/pos_payment_credibanco.py` | Respuesta, franquicia, conciliación y desglose del pago |

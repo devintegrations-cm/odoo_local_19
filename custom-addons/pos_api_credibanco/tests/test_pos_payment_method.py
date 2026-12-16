@@ -190,6 +190,20 @@ class TestPosApiCredibanco(TransactionCase):
         for field in self.TERMINAL_FIELDS:
             self.assertIn(field, fields)
 
+    def test_receipt_voucher_is_on_by_default_and_reaches_the_pos(self):
+        """Ajustes › Facturas y recibos: el voucher en el recibo se apaga por
+        punto de venta (tiendas que entregan el del datáfono o por SMS)."""
+        config = self.env["pos.config"].create({"name": "Caja voucher"})
+        self.assertTrue(config.credibanco_receipt_voucher)
+
+        settings = self.env["res.config.settings"].create({"pos_config_id": config.id})
+        settings.pos_credibanco_receipt_voucher = False
+        settings.execute()
+        self.assertFalse(config.credibanco_receipt_voucher)
+
+        fields = self.env["pos.config"]._load_pos_data_fields(config)
+        self.assertTrue(not fields or "credibanco_receipt_voucher" in fields)
+
     def test_auto_recovery_is_off_by_default(self):
         """Hasta que Credibanco confirme la función 00, la venta incierta va a la
         conciliación guiada."""

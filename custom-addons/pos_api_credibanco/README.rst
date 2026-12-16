@@ -146,6 +146,21 @@ un pago aprobado desde la línea y cobrar por otro medio antes de pulsar *Valida
 
    Ajustes del punto de venta: validación automática apagada
 
+Voucher en el recibo
+--------------------
+
+En *Punto de venta › Configuración › Ajustes*, sección **Facturas y recibos**, la casilla **Voucher
+Credibanco en el recibo** (activada por defecto) imprime debajo de cada pago con tarjeta los datos
+del voucher: franquicia, últimos 4, aprobación, recibo, RRN, fecha y, en crédito, las cuotas.
+Apagarla en las tiendas que entregan el voucher que imprime el datáfono o lo envían por SMS: el
+recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto. Como todos los
+ajustes del POS, se aplica al abrir la siguiente sesión de caja.
+
+.. figure:: ../static/description/09_voucher_recibo.png
+   :alt: Ajustes del punto de venta: voucher Credibanco en el recibo
+
+   Ajustes del punto de venta: voucher Credibanco en el recibo
+
 Lo que no se configura
 ----------------------
 
@@ -281,10 +296,16 @@ que trae la respuesta no se guardan en el pago ni en el desglose (checklist de C
 Recibo del pedido
 -----------------
 
-Debajo de cada pago Credibanco aprobado, el recibo imprime el bloque del voucher con los datos que
-trae la respuesta: aprobación, recibo, RRN, terminal, comercio, dirección, franquicia, **tipo de
-cuenta** (*Crédito (CR)*, *Débito (DB)*), últimos 4, cuotas, fecha, hora, total e IVA. Solo salen los
-campos que llegan con valor. Una anulación imprime «Anulación de una venta Credibanco».
+Un pago Credibanco aparece en el recibo con el tipo de pago que entiende el cliente, según el tipo de
+cuenta que devuelve el datáfono: **Tarjeta crédito**, **Tarjeta débito**, **Transferencia BRE-B** o,
+sin ese dato, **Pago con tarjeta**; no con el nombre interno del método. Una anulación dice, por
+ejemplo, «Anulación tarjeta débito».
+
+Si el punto de venta lo tiene activado (ver *Configuración*), debajo del pago y antes del pie va el
+voucher en letra pequeña y en dos columnas, solo con lo que sirve para un reclamo: franquicia,
+últimos 4, aprobación, recibo, RRN, fecha y hora y, en crédito, las cuotas. No se imprimen el código
+ni la dirección del comercio, la terminal ni el IVA del pago (ya está en la factura). Un pago
+conciliado a mano muestra la aprobación y el recibo digitados.
 
 .. figure:: ../static/description/08_pago_conciliado.png
    :alt: Ficha del pago: respuesta del datáfono y conciliación
@@ -419,7 +440,7 @@ Notas para mantenimiento
   ``afterProcessServerData``, ``ClosePosPopup.closeSession`` y la plantilla
   ``point_of_sale.PaymentScreenPaymentLines``.
 - **Tests.** ``tests/test_pos_payment_method.py`` (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 46 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos) y 49 pruebas Hoot en
   ``static/tests/unit/`` (tramas reales byte a byte, conciliación, terminal, recarga):
   ``/web/tests?filter=pos_api_credibanco``.
 
@@ -436,8 +457,13 @@ Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, 
   (54). Lo hace el servidor al crear o actualizar el pago (cubre una caja con el JavaScript anterior)
   y también la línea del POS. Los pagos anteriores no se modifican.
 - **Etiqueta del 76**: «Fecha de vencimiento de la tarjeta» (decía «Hora de la transacción»).
-- **Recibo**: el bloque del voucher imprime el **tipo de cuenta** (50), p. ej. *Crédito (CR)* o
-  *Débito (DB)*, junto a la franquicia.
+- **Recibo**: el pago Credibanco se titula por el **tipo de cuenta** (50): *Tarjeta crédito*,
+  *Tarjeta débito* o *Transferencia BRE-B*, en lugar del nombre interno del método. El voucher sale
+  debajo de su línea y antes del pie, en dos columnas y letra pequeña, solo con franquicia, últimos 4,
+  aprobación, recibo, RRN, fecha y, en crédito, cuotas. Antes era texto plano centrado después del
+  pie, con comercio, dirección, terminal e IVA.
+- **Ajuste nuevo** *Voucher Credibanco en el recibo* (Ajustes › Facturas y recibos, por punto de
+  venta, activado por defecto) para las tiendas que entregan el voucher del datáfono o por SMS.
 
 19.0.1.1.0
 ----------

@@ -100,6 +100,14 @@ con una sesión de caja abierta: cerrar las sesiones antes.</p>
 de forma automática»</strong>. Así el pedido no se valida solo después del cobro y el cajero puede anular
 un pago aprobado desde la línea y cobrar por otro medio antes de pulsar <em>Validar</em>.</p>
 <div class="lc-fig"><img alt="Ajustes del punto de venta: validación automática apagada" src="02_validar_automatica.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ajustes del punto de venta: validación automática apagada</p></div>
+<h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Voucher en el recibo</h2>
+<p style="margin:0 0 12px;">En <em>Punto de venta › Configuración › Ajustes</em>, sección <strong>Facturas y recibos</strong>, la casilla <strong>Voucher
+Credibanco en el recibo</strong> (activada por defecto) imprime debajo de cada pago con tarjeta los datos
+del voucher: franquicia, últimos 4, aprobación, recibo, RRN, fecha y, en crédito, las cuotas.
+Apagarla en las tiendas que entregan el voucher que imprime el datáfono o lo envían por SMS: el
+recibo conserva el tipo de pago (<em>Tarjeta crédito</em>, <em>Tarjeta débito</em>) y el monto. Como todos los
+ajustes del POS, se aplica al abrir la siguiente sesión de caja.</p>
+<div class="lc-fig"><img alt="Ajustes del punto de venta: voucher Credibanco en el recibo" src="09_voucher_recibo.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ajustes del punto de venta: voucher Credibanco en el recibo</p></div>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Lo que no se configura</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
 <li style="margin-bottom:7px;"><strong>Número de caja</strong> (posición 42): se compone al cobrar como <em>id de la sesión</em> + <em>id del cajero</em>,
@@ -193,10 +201,15 @@ información</strong>.</p>
 <p style="margin:0 0 12px;">Del número de la tarjeta solo se guardan los <strong>últimos 4 dígitos</strong>. El BIN y la fecha de vencimiento
 que trae la respuesta no se guardan en el pago ni en el desglose (checklist de Credibanco).</p>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Recibo del pedido</h2>
-<p style="margin:0 0 12px;">Debajo de cada pago Credibanco aprobado, el recibo imprime el bloque del voucher con los datos que
-trae la respuesta: aprobación, recibo, RRN, terminal, comercio, dirección, franquicia, <strong>tipo de
-cuenta</strong> (<em>Crédito (CR)</em>, <em>Débito (DB)</em>), últimos 4, cuotas, fecha, hora, total e IVA. Solo salen los
-campos que llegan con valor. Una anulación imprime «Anulación de una venta Credibanco».</p>
+<p style="margin:0 0 12px;">Un pago Credibanco aparece en el recibo con el tipo de pago que entiende el cliente, según el tipo de
+cuenta que devuelve el datáfono: <strong>Tarjeta crédito</strong>, <strong>Tarjeta débito</strong>, <strong>Transferencia BRE-B</strong> o,
+sin ese dato, <strong>Pago con tarjeta</strong>; no con el nombre interno del método. Una anulación dice, por
+ejemplo, «Anulación tarjeta débito».</p>
+<p style="margin:0 0 12px;">Si el punto de venta lo tiene activado (ver <em>Configuración</em>), debajo del pago y antes del pie va el
+voucher en letra pequeña y en dos columnas, solo con lo que sirve para un reclamo: franquicia,
+últimos 4, aprobación, recibo, RRN, fecha y hora y, en crédito, las cuotas. No se imprimen el código
+ni la dirección del comercio, la terminal ni el IVA del pago (ya está en la factura). Un pago
+conciliado a mano muestra la aprobación y el recibo digitados.</p>
 <div class="lc-fig"><img alt="Ficha del pago: respuesta del datáfono y conciliación" src="08_pago_conciliado.png" / style="display:block;max-width:100%;height:auto;margin:16px auto 6px;border:1px solid #e5e7eb;border-radius:8px;box-shadow:0 1px 4px rgba(0,0,0,.08);"><p class="lc-cap" style="margin:0 0 24px;font-size:13px;font-style:italic;color:#6b7280;text-align:center;">Ficha del pago: respuesta del datáfono y conciliación</p></div>
 <h2 style="font-size:19px;font-weight:600;color:#111827;margin:34px 0 12px;padding-bottom:6px;border-bottom:1px solid #e5e7eb;">Solución de problemas</h2>
 <ul style="margin:0 0 14px;padding-left:22px;">
@@ -320,7 +333,7 @@ campos que llegan con valor. Una anulación imprime «Anulación de una venta Cr
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">afterProcessServerData</code>, <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">ClosePosPopup.closeSession</code> y la plantilla
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">point_of_sale.PaymentScreenPaymentLines</code>.</li>
 <li style="margin-bottom:7px;"><strong>Tests.</strong> <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">tests/test_pos_payment_method.py</code> (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 46 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos) y 49 pruebas Hoot en
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">static/tests/unit/</code> (tramas reales byte a byte, conciliación, terminal, recarga):
   <code style="background:#f3f4f6;border:1px solid #e5e7eb;border-radius:4px;padding:1px 5px;font-size:13px;color:#b91c1c;">/web/tests?filter=pos_api_credibanco</code>.</li>
 </ul></div>
