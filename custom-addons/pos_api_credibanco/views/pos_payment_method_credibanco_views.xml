@@ -5,7 +5,9 @@
         integration ("Integración: Terminal" + "Use a Payment Terminal:
         Credibanco"), which is what the interface reads to instantiate the
         terminal and what blocks a second electronic payment while one is in
-        progress. The old enable_pos_credibanco flag is migrated into it.
+        progress. 19.0.1.2.0: la configuración vive en el datáfono
+        (pos.credibanco.terminal); aquí solo se elige el equipo y se muestran
+        sus parámetros en sólo lectura.
     -->
     <record id="pos_payment_method_view_form_credibanco_inherit" model="ir.ui.view">
         <field name="name">pos.payment.method.form.credibanco.inherit</field>
@@ -16,34 +18,42 @@
                 <group name="credibanco_terminal"
                        string="Datáfono Credibanco"
                        invisible="use_payment_terminal != 'credibanco'">
-                    <field name="pos_payment_terminal_name"
-                           string="Nombre de la terminal"
-                           placeholder="p. ej. dataf001"
-                           required="use_payment_terminal == 'credibanco'"/>
-                    <field name="pos_ip_host"
-                           string="Host del puente"
-                           placeholder="192.168.1.50"
-                           required="use_payment_terminal == 'credibanco'"/>
-                    <field name="pos_websocket_port"
-                           string="Puerto"
-                           required="use_payment_terminal == 'credibanco'"/>
+                    <field name="credibanco_terminal_id"
+                           string="Datáfono"
+                           required="use_payment_terminal == 'credibanco'"
+                           options="{'no_quick_create': True}"
+                           context="{'default_company_id': company_id}"/>
                     <div class="w-100 text-muted" colspan="2">
-                        El host es el del <b>puente</b> WebSocket, no el datáfono:
-                        su IP debe ser fija o tener una reserva DHCP, o el navegador
-                        no lo encontrará al cobrar. El número de caja (posición 42
-                        del protocolo) no se configura: se compone al cobrar como id
-                        de sesión + id de cajero, igual que en la integración
-                        certificada de Odoo 17. Lo que el datáfono recibió queda
-                        guardado en cada pago para poder anularlo o conciliarlo.
+                        Crédito y débito de una caja pueden compartir datáfono.
+                        Para cambiar nombre, host, puerto o espera con la caja
+                        abierta, edite el datáfono (Punto de venta ›
+                        Configuración › Datáfonos Credibanco): el siguiente
+                        cobro lo aplica. El host es el del <b>puente</b>
+                        WebSocket, no el datáfono: su IP debe ser fija o tener
+                        una reserva DHCP, o el navegador no lo encontrará al
+                        cobrar. El número de caja (posición 42 del protocolo)
+                        no se configura: se compone al cobrar como id de sesión
+                        + id de cajero, igual que en la integración certificada
+                        de Odoo 17. Lo que el datáfono recibió queda guardado
+                        en cada pago para poder anularlo o recuperarlo.
                     </div>
-                    <field name="credibanco_timeout" string="Espera de respuesta (s)"/>
-                    <field name="credibanco_auto_recovery" string="Recuperación automática (función 00)"/>
+                    <field name="pos_payment_terminal_name"
+                           string="Nombre de la terminal" readonly="1"/>
+                    <field name="pos_ip_host" string="Host del puente"
+                           readonly="1"/>
+                    <field name="pos_websocket_port" string="Puerto"
+                           readonly="1"/>
+                    <field name="credibanco_timeout"
+                           string="Espera de respuesta (s)" readonly="1"/>
+                    <field name="credibanco_auto_recovery"
+                           string="Recuperación automática (función 00)"
+                           readonly="1"/>
                     <div class="w-100 text-muted" colspan="2">
-                        Apagada, una venta sin respuesta final abre la conciliación
+                        Apagada, una venta sin respuesta final abre la recuperación
                         guiada (F1 Consulta en el datáfono). Encendida, el POS pide
                         primero la última transacción al datáfono y la registra si
                         es una aprobación con la misma caja y el mismo monto; si no,
-                        abre la misma conciliación guiada. Actívela solo cuando
+                        abre la misma recuperación guiada. Actívela solo cuando
                         Credibanco confirme que el datáfono responde la
                         recuperación por TCP/IP.
                     </div>

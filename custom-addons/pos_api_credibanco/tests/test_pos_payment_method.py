@@ -43,14 +43,28 @@ class TestPosApiCredibanco(TransactionCase):
         })
 
     @classmethod
+    def _terminal_vals(cls, **overrides):
+        vals = {
+            "name": "Datáfono Test",
+            "terminal_name": "dataf001",
+            "host": "192.168.1.50",
+            "port": "8080",
+        }
+        vals.update(overrides)
+        return vals
+
+    @classmethod
     def _method_vals(cls, **overrides):
+        # 19.0.1.2.0: la configuración vive en el datáfono; el método solo lo
+        # referencia (C-2: editable con la caja abierta).
+        if "credibanco_terminal_id" not in overrides:
+            overrides["credibanco_terminal_id"] = cls.env[
+                "pos.credibanco.terminal"
+            ].create(cls._terminal_vals()).id
         vals = {
             "name": "Credibanco Test",
             "journal_id": cls.bank_journal.id,
             "use_payment_terminal": "credibanco",
-            "pos_payment_terminal_name": "dataf001",
-            "pos_ip_host": "192.168.1.50",
-            "pos_websocket_port": "8080",
         }
         vals.update(overrides)
         return vals
@@ -114,16 +128,19 @@ class TestPosApiCredibanco(TransactionCase):
 
         self.assertEqual(method.payment_method_type, "terminal")
 
-    def test_incomplete_terminal_config_is_refused(self):
-        for field in (
-            "pos_payment_terminal_name",
-            "pos_ip_host",
-            "pos_websocket_port",
-        ):
-            with self.assertRaises(ValidationError):
-                self.env["pos.payment.method"].create(
-                    self._method_vals(**{field: False})
-                )
+    def test_credibanco_method_requires_a_terminal(self):
+        """19.0.1.2.0: un método Credibanco sin datáfono queda incompleto.
+
+        El nombre, host, puerto, espera y recuperación se validan en el
+        datáfono (pos.credibanco.terminal), donde se editan con la caja
+        abierta; en el método solo queda exigir el equipo.
+        """
+        with self.assertRaises(ValidationError):
+            self.env["pos.payment.method"].create({
+                "name": "Credibanco Sin Datáfono",
+                "journal_id": self.bank_journal.id,
+                "use_payment_terminal": "credibanco",
+            })
 
     def test_cash_method_cannot_be_a_terminal(self):
         with self.assertRaises(ValidationError):
@@ -132,33 +149,19 @@ class TestPosApiCredibanco(TransactionCase):
             )
 
     def test_timeout_has_a_bounded_default(self):
-        """Without a bound, a silent terminal would freeze the register."""
+        """Without a bound, a silent terminal would freeze the register.
+
+        El valor vive en el datáfono; el método lo lee como related.
+        """
         self.assertGreater(self.payment_method.credibanco_timeout, 0)
         self.assertLessEqual(self.payment_method.credibanco_timeout, 300)
 
-    def test_timeout_below_the_bridge_is_refused(self):
-        """MOD-6/M-10: el navegador tiene que ser el último en rendirse."""
-        with self.assertRaises(ValidationError):
-            self.payment_method.credibanco_timeout = 159
-        # R-14: el puente puede tardar 60 + 90 s; el mínimo es eso más margen.
-        self.payment_method.credibanco_timeout = 160
-
-    def test_terminal_name_must_fit_the_protocol(self):
-        """MOD-8/M-2: sin guion bajo (el puente usa _ como delimitador) y
-        hasta 12 caracteres."""
-        with self.assertRaises(ValidationError):
-            self.payment_method.pos_payment_terminal_name = "data_f001"
-        with self.assertRaises(ValidationError):
-            self.payment_method.pos_payment_terminal_name = "dataf0000000001"
-        self.payment_method.pos_payment_terminal_name = "dataf0000000"
-
-    def test_terminal_settings_are_revalidated_on_edit(self):
-        """5.4: editar un parámetro revalida el resto (el host vacío falla)."""
-        with self.assertRaises(ValidationError):
-            self.payment_method.pos_ip_host = False
-
     def test_pos_users_cannot_write_the_terminal_settings(self):
-        """ACL 1,0,0,0: el navegador solo lee la configuración del método."""
+        """ACL 1,0,0,0: el navegador solo lee la configuración del método.
+
+        Además protege el related: sin este control, escribir
+        credibanco_timeout desde el método llegaría al datáfono.
+        """
         pos_user = self.env["res.users"].create({
             "name": "Cajero Credibanco",
             "login": "cajero_credibanco",
@@ -180,6 +183,9 @@ class TestPosApiCredibanco(TransactionCase):
         "pos_websocket_port",
         "credibanco_timeout",
         "credibanco_auto_recovery",
+        # 19.0.1.2.0: el id del datáfono para cruzar las pendientes entre
+        # métodos que comparten el mismo equipo.
+        "credibanco_terminal_key",
     )
     # MOD-3 / R-2: la pendiente vive en pos.credibanco.pending y se consulta
     # por RPC antes de cada cobro; no viaja con el método.
@@ -407,8 +413,14 @@ class TestPosApiCredibanco(TransactionCase):
         self.assertTrue(pending["at"])
 
         self.payment_method.credibanco_clear_pending()
-        self.assertFalse(self.payment_method.credibanco_get_pending())
-        self.assertFalse(self.payment_method.credibanco_pending_ids)
+        # Sin venta pendiente el resultado sigue trayendo la configuración del
+        # datáfono (C-2), que la interfaz aplica en el siguiente cobro.
+        self.assertNotIn("sale", self.payment_method.credibanco_get_pending())
+        self.assertFalse(
+            self.env["pos.credibanco.pending"].search(
+                [("payment_method_id", "=", self.payment_method.id)]
+            )
+        )
 
     def test_pending_works_with_an_open_session(self):
         """R-2: el caso real. El núcleo prohíbe escribir un método de pago con
@@ -423,7 +435,7 @@ class TestPosApiCredibanco(TransactionCase):
             self.payment_method.credibanco_get_pending()["order_uuid"], "uuid-open"
         )
         self.payment_method.credibanco_clear_pending("uuid-open")
-        self.assertFalse(self.payment_method.credibanco_get_pending())
+        self.assertNotIn("sale", self.payment_method.credibanco_get_pending())
 
     def test_pending_of_another_order_blocks_the_terminal(self):
         """R-13: una segunda pestaña no puede pisar la pendiente de otro pedido."""
@@ -440,7 +452,12 @@ class TestPosApiCredibanco(TransactionCase):
         result = self.payment_method.credibanco_set_pending("{}", 1500, "uuid-a")
 
         self.assertTrue(result["ok"])
-        self.assertEqual(len(self.payment_method.credibanco_pending_ids), 1)
+        self.assertEqual(
+            self.env["pos.credibanco.pending"].search_count(
+                [("payment_method_id", "=", self.payment_method.id)]
+            ),
+            1,
+        )
         self.assertEqual(self.payment_method.credibanco_get_pending()["amount"], 1500)
 
     def test_pending_registered_concurrently_is_refused_not_raised(self):
@@ -645,6 +662,19 @@ class TestPosApiCredibanco(TransactionCase):
         "pending" a sale the terminal was still processing."""
         self.assertGreater(self.payment_method.credibanco_timeout, 60 + 90)
 
+    def _old_column(self, method, column):
+        """Valor de una columna vieja de pos_payment_method (huérfana).
+
+        Desde 19.0.1.2.0, credibanco_timeout es related al datáfono: lo que
+        estas migraciones escriben es la columna antigua, que ya no lee nadie
+        por ORM, así que se verifica por SQL.
+        """
+        self.env.cr.execute(
+            f"SELECT {column} FROM pos_payment_method WHERE id = %s",
+            (method.id,),
+        )
+        return self.env.cr.fetchone()[0]
+
     def test_migration_raises_timeouts_shorter_than_the_bridge(self):
         import importlib.util
 
@@ -680,13 +710,23 @@ class TestPosApiCredibanco(TransactionCase):
             )
 
         migration.migrate(self.env.cr, "19.0.1.0.4")
-        methods = old_default | too_short | longer | not_credibanco
-        methods.invalidate_recordset(["credibanco_timeout"])
 
-        self.assertEqual(old_default.credibanco_timeout, 150)
-        self.assertEqual(too_short.credibanco_timeout, 150, "shorter than the bridge: raised")
-        self.assertEqual(longer.credibanco_timeout, 200, "a longer value set on purpose is kept")
-        self.assertEqual(not_credibanco.credibanco_timeout, 100, "only Credibanco terminals")
+        self.assertEqual(self._old_column(old_default, "credibanco_timeout"), 150)
+        self.assertEqual(
+            self._old_column(too_short, "credibanco_timeout"),
+            150,
+            "shorter than the bridge: raised",
+        )
+        self.assertEqual(
+            self._old_column(longer, "credibanco_timeout"),
+            200,
+            "a longer value set on purpose is kept",
+        )
+        self.assertEqual(
+            self._old_column(not_credibanco, "credibanco_timeout"),
+            100,
+            "only Credibanco terminals",
+        )
 
     def test_migration_19_0_1_1_0_raises_timeouts_to_the_new_default(self):
         """MOD-6/M-10: lo que quedó en 150 (o menos) sube a 160; lo mayor se
@@ -729,25 +769,47 @@ class TestPosApiCredibanco(TransactionCase):
             )
 
         migration.migrate(self.env.cr, "19.0.1.0.5")
-        methods = old_default | too_short | longer | not_set | not_credibanco
-        methods.invalidate_recordset(["credibanco_timeout"])
 
-        self.assertEqual(old_default.credibanco_timeout, 160)
-        self.assertEqual(too_short.credibanco_timeout, 160, "shorter than the bridge: raised")
-        self.assertEqual(longer.credibanco_timeout, 200, "a longer value set on purpose is kept")
-        self.assertEqual(not_set.credibanco_timeout, 160, "NULL is a leftover too")
-        self.assertEqual(not_credibanco.credibanco_timeout, 100, "only Credibanco terminals")
+        self.assertEqual(self._old_column(old_default, "credibanco_timeout"), 160)
+        self.assertEqual(
+            self._old_column(too_short, "credibanco_timeout"),
+            160,
+            "shorter than the bridge: raised",
+        )
+        self.assertEqual(
+            self._old_column(longer, "credibanco_timeout"),
+            200,
+            "a longer value set on purpose is kept",
+        )
+        self.assertEqual(
+            self._old_column(not_set, "credibanco_timeout"),
+            160,
+            "NULL is a leftover too",
+        )
+        self.assertEqual(
+            self._old_column(not_credibanco, "credibanco_timeout"),
+            100,
+            "only Credibanco terminals",
+        )
 
     def test_neutralized_database_can_not_reach_a_terminal(self):
         """Odoo.sh staging and `odoo-bin neutralize` run data/neutralize.sql: no
-        terminal name (the POS then sends nothing) and a host that never resolves."""
+        terminal name (the POS then sends nothing) and a host that never resolves.
+
+        Desde 19.0.1.2.0 la neutralización apunta a pos.credibanco.terminal
+        (neutralize.sql); el método los lee como related.
+        """
         from odoo.modules.neutralize import get_neutralization_queries
 
         queries = list(get_neutralization_queries(["pos_api_credibanco"]))
         self.assertTrue(queries, "the module must ship data/neutralize.sql")
         for query in queries:
             self.env.cr.execute(query)
-        self.payment_method.invalidate_recordset(["pos_payment_terminal_name", "pos_ip_host"])
+        terminal = self.payment_method.credibanco_terminal_id
+        terminal.invalidate_recordset(["terminal_name", "host"])
+        self.payment_method.invalidate_recordset(
+            ["pos_payment_terminal_name", "pos_ip_host"]
+        )
 
         self.assertFalse(self.payment_method.pos_payment_terminal_name)
         self.assertEqual(self.payment_method.pos_ip_host, "neutralizado.invalid")
@@ -915,9 +977,14 @@ class TestCredibancoTaxMap(TransactionCase):
             "name": "Credibanco Tax Map",
             "journal_id": cls.journal.id,
             "use_payment_terminal": "credibanco",
-            "pos_payment_terminal_name": "dataf001",
-            "pos_ip_host": "127.0.0.1",
-            "pos_websocket_port": "8080",
+            "credibanco_terminal_id": cls.env["pos.credibanco.terminal"]
+            .create({
+                "name": "Datáfono Tax Map",
+                "terminal_name": "dataf001",
+                "host": "127.0.0.1",
+                "port": "8080",
+            })
+            .id,
         })
         cls.tax_group = cls.env["account.tax.group"]
         cls.iva_group = cls.tax_group.create({"name": "IVA TEST 18%"})

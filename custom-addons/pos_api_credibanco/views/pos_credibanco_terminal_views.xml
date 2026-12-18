@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <!--
+        Datáfono Credibanco como modelo propio (19.0.1.2.0): su configuración
+        se edita con la caja abierta, algo que el núcleo prohíbe sobre
+        pos.payment.method (_is_write_forbidden). El POS la aplica en el
+        siguiente cobro vía credibanco_get_pending.
+    -->
+    <record id="pos_credibanco_terminal_view_list" model="ir.ui.view">
+        <field name="name">pos.credibanco.terminal.list</field>
+        <field name="model">pos.credibanco.terminal</field>
+        <field name="arch" type="xml">
+            <list string="Datáfonos Credibanco" multi_edit="1">
+                <field name="name"/>
+                <field name="terminal_name" optional="show"/>
+                <field name="host" optional="show"/>
+                <field name="port" optional="show"/>
+                <field name="timeout" optional="show"/>
+                <field name="auto_recovery" optional="hide"/>
+                <field name="payment_method_ids" widget="many2many_tags"
+                       optional="show"/>
+                <field name="company_id" groups="base.group_multi_company"
+                       optional="show"/>
+                <field name="active" column_invisible="1"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="pos_credibanco_terminal_view_search" model="ir.ui.view">
+        <field name="name">pos.credibanco.terminal.search</field>
+        <field name="model">pos.credibanco.terminal</field>
+        <field name="arch" type="xml">
+            <search string="Datáfonos Credibanco">
+                <field name="name"/>
+                <field name="terminal_name"/>
+                <field name="host"/>
+                <filter name="archived" string="Archivados"
+                        domain="[('active', '=', False)]"/>
+                <group>
+                    <filter name="group_company" string="Compañía"
+                            context="{'group_by': 'company_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="pos_credibanco_terminal_view_form" model="ir.ui.view">
+        <field name="name">pos.credibanco.terminal.form</field>
+        <field name="model">pos.credibanco.terminal</field>
+        <field name="arch" type="xml">
+            <form string="Datáfono Credibanco">
+                <sheet>
+                    <widget name="web_ribbon" title="Archivado"
+                            bg_color="text-bg-danger" invisible="active"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1>
+                            <field name="name" placeholder="p. ej. Zona G · Caja 1"/>
+                        </h1>
+                    </div>
+                    <group>
+                        <group string="Conexión">
+                            <field name="terminal_name"/>
+                            <field name="host"/>
+                            <field name="port"/>
+                            <field name="timeout"/>
+                            <field name="auto_recovery"/>
+                        </group>
+                        <group string="Administración">
+                            <field name="company_id"
+                                   groups="base.group_multi_company"/>
+                            <field name="active"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page name="payment_methods" string="Métodos de pago">
+                            <field name="payment_method_ids" readonly="1">
+                                <list string="Métodos de pago">
+                                    <field name="name"/>
+                                    <field name="journal_id"/>
+                                    <field name="use_payment_terminal"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page name="notes" string="Notas">
+                            <field name="note"
+                                   placeholder="Ubicación, serial u observaciones del equipo."/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+</odoo>

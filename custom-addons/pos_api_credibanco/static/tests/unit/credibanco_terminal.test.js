@@ -318,7 +318,8 @@ test("A1: una venta pendiente en otra línea de la pestaña bloquea sin consulta
     expect(calls).toEqual([]);
     expect(alerts[0].title).toBe("Venta pendiente en el datáfono");
     expect(alerts[0].body).toInclude("Pedido A");
-    expect(alerts[0].body).toInclude("Conciliar venta");
+    expect(alerts[0].body).toInclude("Recuperar venta");
+    expect(alerts[0].body).not.toInclude("Conciliar");
 });
 
 test("A1: si el servidor responde con error no se cobra", async () => {
@@ -384,7 +385,10 @@ test("A2: pedido en la caja sin línea pendiente: tras el timeout se ofrece libe
     });
     expect(freed).toBe(true);
     expect(dialogs[0].props.body).toInclude("ya no tiene el pago pendiente");
-    expect(dialogs[0].props.body).not.toInclude("Conciliar venta");
+    // 19.0.1.2.1: no manda a una línea que no existe; si F1 la muestra
+    // aprobada, se recupera en este pedido desde «Tipo de pago».
+    expect(dialogs[0].props.body).not.toInclude("Vaya a ese pedido");
+    expect(dialogs[0].props.body).toInclude("«Recuperar venta» en «Tipo de pago»");
     expect(calls.map((call) => call.method)).toEqual(["credibanco_clear_pending"]);
     expect(calls[0].kwargs.order_uuid).toBe(undefined);
 });
@@ -402,7 +406,77 @@ test("A2: pedido en la caja con la línea pendiente: se concilia allí, no se li
     expect(freed).toBe(false);
     expect(dialogs).toEqual([]);
     expect(calls).toEqual([]);
-    expect(alerts[0].body).toInclude("Conciliar venta");
+    expect(alerts[0].body).toInclude("Vaya a ese pedido y pulse «Recuperar venta»");
+});
+
+test("19.0.1.2.1: pedido fuera de la caja, pasada la espera: recuperar aquí, no avisar al administrador", async () => {
+    const { iface, dialogs } = makeChargeInterface({ rpc: () => true, steps: [false] });
+
+    const freed = await iface._resolveRemotePending({
+        amount: 7000,
+        order_uuid: "order-perdido",
+        at: serverTimeAgo(13),
+    });
+    expect(freed).toBe(false);
+    const body = dialogs[0].props.body;
+    expect(body).toInclude("no está en esta caja");
+    expect(body).toInclude("«Recuperar venta» en «Tipo de pago»");
+    expect(body).not.toInclude("avise al administrador");
+    // Con 13 minutos no se dice «espere unos minutos».
+    expect(body).not.toInclude("Puede seguir en curso");
+});
+
+test("19.0.1.2.1: venta reciente de un pedido fuera de la caja: puede seguir en curso", async () => {
+    const { iface, alerts, dialogs } = makeChargeInterface({ rpc: () => true });
+
+    const freed = await iface._resolveRemotePending({
+        amount: 7000,
+        order_uuid: "order-perdido",
+        at: serverTimeAgo(1),
+    });
+    expect(freed).toBe(false);
+    expect(dialogs).toEqual([]);
+    expect(alerts[0].body).toInclude("Puede seguir en curso");
+});
+
+// _runSale: la línea sabe si su venta quedó registrada en el servidor.
+const SALE_REFERENCES = {
+    cashRegister: { value: "CAJA01" },
+    numberTransaction: { value: "TRX011" },
+    operator: { value: "PRUEBAS" },
+};
+
+async function runSaleCapturingMark(rpc) {
+    const order = makeOrder("order-b", "Pedido B");
+    const line = paymentLine("line-new", order, { amount: 11000 });
+    const env = makeChargeInterface({ payments: [line], orders: [order], rpc });
+    const marks = [];
+    env.iface._waitSaleMessage = () => "";
+    env.iface._clearMethodPending = async () => true;
+    // Nada llega al datáfono: basta para ver la marca que quedó al enviar.
+    env.iface._send = async () => {
+        marks.push(JSON.parse(line.credibanco_pending_sale));
+        return { notSent: true, title: "NO ENVIADO", body: "" };
+    };
+    await env.iface._runSale(line, {}, SALE_REFERENCES);
+    return marks[0];
+}
+
+test("19.0.1.2.1: venta registrada en el servidor: la línea queda marcada «registered»", async () => {
+    const mark = await runSaleCapturingMark((method) =>
+        method === "credibanco_set_pending" ? { pending_at: "2026-12-17 10:00:00" } : true
+    );
+    expect(mark.registered).toBe(true);
+    expect(mark["42"]).toBe("CAJA01");
+    expect(mark.amount).toBe(11000);
+});
+
+test("19.0.1.2.1: venta enviada sin conexión: la línea no se marca «registered»", async () => {
+    const mark = await runSaleCapturingMark(() => {
+        throw new ConnectionLostError();
+    });
+    expect(mark.registered).toBe(undefined);
+    expect(mark["53"]).toBe("TRX011");
 });
 
 // ------------------------------------------------------------------
@@ -524,4 +598,246 @@ test("recuperación apagada: no se envía la función 00", async () => {
     expect(await iface._resolveUncertainSale(recoveryLine())).toBe(false);
     expect(sent).toEqual([]);
     expect(dialogs[0].props.mode).toBe("sale");
+});
+
+// ------------------------------------------------------------------
+// 19.0.1.2.0 (C-2): configuración del datáfono editable con la caja abierta
+// ------------------------------------------------------------------
+
+const SESSION_METHOD = {
+    id: 105,
+    name: "Tarjeta Débito Zona G",
+    pos_payment_terminal_name: "datafzg",
+    pos_ip_host: "localhost",
+    pos_websocket_port: "8081",
+    credibanco_timeout: 160,
+    credibanco_auto_recovery: false,
+};
+
+const FRESH_TERMINAL = {
+    id: 7,
+    active: true,
+    name: "datafzg",
+    host: "192.168.1.50",
+    port: "8080",
+    timeout: 200,
+    auto_recovery: true,
+};
+
+test("C-2: sin configuración fresca manda la del método cargado con la sesión", () => {
+    const iface = Object.create(PaymentCredibanco.prototype);
+    iface.payment_method_id = { ...SESSION_METHOD };
+    expect(iface._terminalConfig()).toEqual({
+        name: "datafzg",
+        host: "localhost",
+        port: "8081",
+        timeout: 160,
+        autoRecovery: false,
+        active: true,
+    });
+});
+
+test("C-2: la configuración fresca del servidor manda sobre la de la sesión", () => {
+    const iface = Object.create(PaymentCredibanco.prototype);
+    iface.payment_method_id = { ...SESSION_METHOD };
+    iface._applyTerminalConfig(FRESH_TERMINAL);
+    expect(iface._terminalConfig()).toEqual({
+        name: "datafzg",
+        host: "192.168.1.50",
+        port: "8080",
+        timeout: 200,
+        autoRecovery: true,
+        active: true,
+    });
+    // El registro del store no se toca: el cambio vive en la interfaz.
+    expect(iface.payment_method_id.pos_websocket_port).toBe("8081");
+    // Un nombre borrado en el servidor se ve vacío, no vuelve el de la sesión.
+    iface._applyTerminalConfig({ ...FRESH_TERMINAL, name: "" });
+    expect(iface._terminalConfig().name).toBe("");
+});
+
+test("C-2: datáfono archivado: _configProblem lo dice y el cobro no sale", async () => {
+    const order = makeOrder("order-b", "Pedido B");
+    const newLine = paymentLine("line-new", order);
+    const { iface, alerts, sent } = makeChargeInterface({
+        payments: [newLine],
+        orders: [order],
+        rpc: () => ({ terminal: { ...FRESH_TERMINAL, active: false } }),
+    });
+    iface.payment_method_id = { ...SESSION_METHOD };
+    // El cobro real: sin el atajo de makeChargeInterface.
+    iface._configProblem = PaymentCredibanco.prototype._configProblem;
+
+    expect(await iface.sendPaymentRequest("line-new")).toBe(false);
+    expect(sent).toEqual([]);
+    expect(alerts.map((alert) => alert.title)).toEqual(["Datáfono archivado"]);
+    expect(alerts[0].body).toInclude("Datáfonos Credibanco");
+});
+
+test("C-2: el cobro aplica la configuración que trae credibanco_get_pending", async () => {
+    const order = makeOrder("order-b", "Pedido B");
+    const newLine = paymentLine("line-new", order);
+    const { iface, calls } = makeChargeInterface({
+        payments: [newLine],
+        orders: [order],
+        rpc: () => ({ terminal: FRESH_TERMINAL }),
+    });
+    iface.payment_method_id = { ...SESSION_METHOD };
+
+    // makeChargeInterface corta en _configProblem («CONFIG»): la configuración
+    // ya se aplicó antes de esa validación.
+    expect(await iface.sendPaymentRequest("line-new")).toBe(false);
+    expect(calls[0].method).toBe("credibanco_get_pending");
+    expect(iface._terminalConfig().port).toBe("8080");
+    expect(iface._terminalConfig().host).toBe("192.168.1.50");
+});
+
+test("C-2: sin conexión se sigue con la configuración de la sesión", async () => {
+    const order = makeOrder("order-b", "Pedido B");
+    const newLine = paymentLine("line-new", order);
+    const { iface, alerts } = makeChargeInterface({
+        payments: [newLine],
+        orders: [order],
+        rpc: () => {
+            throw new ConnectionLostError();
+        },
+    });
+    iface.payment_method_id = { ...SESSION_METHOD };
+
+    expect(await iface.sendPaymentRequest("line-new")).toBe(false);
+    expect(alerts.map((alert) => alert.title)).toEqual(["CONFIG"]);
+    expect(iface._terminalConfig().port).toBe("8081");
+});
+
+test("C-2: espera y recuperación automática salen del datáfono, no del método", async () => {
+    const { iface, sent } = recoveryInterface(
+        { code: "00", values: RECOVERED },
+        { autoRecovery: false }
+    );
+    // El método se cargó con la recuperación apagada; el datáfono la encendió
+    // con la caja abierta.
+    iface._applyTerminalConfig({ ...FRESH_TERMINAL, auto_recovery: true });
+
+    expect(await iface._resolveUncertainSale(recoveryLine())).toBe(true);
+    expect(sent[0].type).toBe(3); // función 00
+    expect(iface._terminalConfig().timeout).toBe(200);
+});
+
+test("C-2: la anulación relee la configuración del datáfono antes de enviar", async () => {
+    const env = makeInterface({ steps: [true] });
+    const { iface, sent } = env;
+    iface.payment_method_id = { ...SESSION_METHOD };
+    iface.pos.data = {
+        call: async (model, method) => {
+            sent.push({ type: `rpc:${method}` });
+            return { terminal: FRESH_TERMINAL };
+        },
+    };
+    const sendSpy = iface._send;
+    iface._send = async (...args) => {
+        sent.push({ type: "port", port: iface._terminalConfig().port });
+        return sendSpy(...args);
+    };
+
+    expect(await iface.sendAnulation(approvedLine())).toBe(true);
+    expect(sent.map((step) => step.type).slice(0, 3)).toEqual([
+        "rpc:credibanco_get_pending",
+        "port",
+        2, // TRANSACTION.CANCEL
+    ]);
+    expect(sent[1].port).toBe("8080");
+});
+
+test("C-2: la cancelación relee la configuración del datáfono antes de enviar", async () => {
+    const env = makeInterface();
+    const { iface, sent } = env;
+    iface.payment_method_id = { ...SESSION_METHOD };
+    iface.api = { abort: () => sent.push({ type: "abort" }) };
+    iface.pos.data = {
+        call: async (model, method) => {
+            sent.push({ type: `rpc:${method}` });
+            return { terminal: FRESH_TERMINAL };
+        },
+    };
+    const line = approvedLine({ credibanco_response: "", credibanco_approval_number: "" });
+    iface._getLine = () => line;
+    const sendSpy = iface._send;
+    iface._send = async (...args) => {
+        sent.push({ type: "port", port: iface._terminalConfig().port });
+        return sendSpy(...args);
+    };
+
+    expect(await iface.sendPaymentCancel(null, "line-1")).toBe(true);
+    expect(sent.map((step) => step.type).slice(0, 4)).toEqual([
+        "abort",
+        "rpc:credibanco_get_pending",
+        "port",
+        2, // TRANSACTION.CANCEL
+    ]);
+    expect(sent[2].port).toBe("8080");
+});
+
+test("C-2: la recuperación automática relee la configuración antes de la función 00", async () => {
+    const { iface, sent, calls } = recoveryInterface({ code: "00", values: RECOVERED });
+    iface.payment_method_id = { ...SESSION_METHOD, credibanco_auto_recovery: true };
+    iface.pos.data.call = async (model, method, args, kwargs) => {
+        calls.push({ method, kwargs });
+        return method === "credibanco_get_pending" ? { terminal: FRESH_TERMINAL } : true;
+    };
+    const sendSpy = iface._send;
+    iface._send = async (...args) => {
+        sent.push({ type: "port", port: iface._terminalConfig().port });
+        return sendSpy(...args);
+    };
+
+    expect(await iface._autoRecoverSale(recoveryLine())).toEqual(RECOVERED);
+    expect(calls[0].method).toBe("credibanco_get_pending");
+    expect(sent[0]).toEqual({ type: "port", port: "8080" });
+    expect(sent[1].type).toBe(3); // TRANSACTION.RECOVER
+});
+
+test("M-3: datáfono archivado rechaza ventas nuevas pero deja anular y recuperar", async () => {
+    const iface = Object.create(PaymentCredibanco.prototype);
+    iface.payment_method_id = { ...SESSION_METHOD };
+    iface._applyTerminalConfig({ ...FRESH_TERMINAL, active: false });
+    const packets = [];
+    iface.api = {
+        send: async (packet, options) => {
+            packets.push(options.port);
+            throw new Error("sin puente en el test");
+        },
+    };
+
+    expect(iface._configProblem().title).toBe("Datáfono archivado");
+    expect(iface._configProblem({ newSale: false })).toBe(null);
+
+    const sale = await iface._send(1, {});
+    expect(sale.notSent).toBe(true);
+    expect(sale.title).toBe("Datáfono archivado");
+    expect(packets).toEqual([]);
+
+    // La anulación sale hacia el puente (aquí falla el transporte, no la regla).
+    expect(await iface._send(2, { "42": "CAJA01" })).toBe(null);
+    expect(packets).toEqual(["8080"]);
+});
+
+test("M-8: método sin datáfono: lo dice y no consulta al servidor", async () => {
+    const order = makeOrder("order-b", "Pedido B");
+    const newLine = paymentLine("line-new", order);
+    const { iface, alerts, calls, sent } = makeChargeInterface({
+        payments: [newLine],
+        orders: [order],
+        rpc: () => {
+            throw new Error("This method has no Credibanco terminal");
+        },
+    });
+    iface.payment_method_id = { ...SESSION_METHOD, credibanco_terminal_key: 0 };
+
+    expect(await iface.sendPaymentRequest("line-new")).toBe(false);
+    expect(calls).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(alerts.map((alert) => alert.title)).toEqual([
+        "Falta configurar el datáfono del método",
+    ]);
+    expect(alerts[0].body).toInclude("Tarjeta Débito Zona G");
 });

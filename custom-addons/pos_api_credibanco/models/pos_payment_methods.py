@@ -14,6 +14,15 @@ _logger = logging.getLogger(__name__)
 # el guion bajo como delimitador, así que no se admite; el largo se limita a
 # 12 caracteres.
 TERMINAL_NAME_MAX = 12
+# Odoo 17 esperaba el datáfono sin límite. El puente puede tardar
+# SHORT_TIMEOUT (60 s, primer mensaje del equipo) más LONG_TIMEOUT (90 s, el
+# cliente en el datáfono) más arrancar su cliente TEF: el navegador tiene que
+# sobrevivir a eso (MOD-6 / M-10), o una venta que el datáfono sigue
+# procesando queda sin respuesta mientras se cobra al cliente. 150 s de puente
+# más 10 s de margen = 160 s.
+CREDIBANCO_TIMEOUT_DEFAULT = 160
+# R-14: el puente mismo puede tardar 60 + 90 s, así que el piso es eso más margen.
+CREDIBANCO_TIMEOUT_MIN = 160
 
 
 class PosPaymentMethod(models.Model):
@@ -24,13 +33,40 @@ class PosPaymentMethod(models.Model):
             (CREDIBANCO_TERMINAL, _("Credibanco"))
         ]
 
+    # MOD-3 / C-2: la venta sin respuesta final de este datáfono vive en
+    # pos.credibanco.pending (un registro por datáfono), no en el método: el
+    # núcleo prohíbe escribir un método de pago con una sesión abierta
+    # (`_is_write_forbidden`), que es justamente cuando se cobra.
+    credibanco_terminal_id = fields.Many2one(
+        "pos.credibanco.terminal",
+        string="Datáfono Credibanco",
+        ondelete="restrict",
+        check_company=True,
+        index="btree_not_null",
+        help="Equipo físico al que cobra este método. Crédito y débito de una "
+             "caja pueden compartir datáfono. Para cambiar host, puerto o "
+             "nombre con la caja abierta, edite el datáfono.",
+    )
+    credibanco_terminal_key = fields.Integer(
+        compute="_compute_credibanco_terminal_key",
+        string="Datáfono (id)",
+        help="Id del datáfono para la interfaz del POS: busca las ventas "
+             "pendientes de cualquier método que use el mismo equipo.",
+    )
+    # Los cinco parámetros viajan con el datáfono (C-2: editable con la caja
+    # abierta); aquí quedan como related para no romper lecturas existentes ni
+    # el JSON que carga el POS (``_load_pos_data_fields``).
     pos_payment_terminal_name = fields.Char(
+        related="credibanco_terminal_id.terminal_name",
+        readonly=True,
         string="Payment terminal name",
         help="Name the terminal expects as the prefix of every message, e.g. "
              f"dataf001. Maximum {TERMINAL_NAME_MAX} characters, without "
              "underscore (_): the bridge uses it as a delimiter.",
     )
     pos_ip_host = fields.Char(
+        related="credibanco_terminal_id.host",
+        readonly=True,
         string="Ip host POS",
         help="Host of the WebSocket bridge of the terminal, as seen by the "
              "cashier's browser. The browser connects to it directly. It is "
@@ -38,8 +74,9 @@ class PosPaymentMethod(models.Model):
              "or a DHCP reservation so the browser always finds it.",
     )
     pos_websocket_port = fields.Char(
+        related="credibanco_terminal_id.port",
+        readonly=True,
         string="Payment terminal port",
-        default="8080",
     )
     # The cash register number (message position 42) is *not* configured here.
     # Credibanco's certification of this integration is built on the value the
@@ -48,20 +85,10 @@ class PosPaymentMethod(models.Model):
     # manual field was a migration deviation from that serialisation, so it was
     # removed; the number the terminal really received is still stored per payment
     # in pos.payment.credibanco_cash_register so anulación and recovery echo it.
-    # Odoo 17 waited for the terminal without any limit. The bridge itself can
-    # take SHORT_TIMEOUT (60 s, the device's first message) plus LONG_TIMEOUT
-    # (90 s, the customer at the device) plus starting its TEF client: the
-    # browser has to outlive that (MOD-6 / M-10), or a sale the terminal is
-    # still processing is given up as "unknown" while the customer is being
-    # charged. 150 s of bridge plus 10 s of margin = 160 s. (What the TEF
-    # really measures is question 7 for Credibanco.)
-    CREDIBANCO_TIMEOUT_DEFAULT = 160
-    # R-14: the bridge itself may take 60 + 90 s, so the floor is that plus margin.
-    CREDIBANCO_TIMEOUT_MIN = 160
-
     credibanco_timeout = fields.Integer(
-        string="Terminal Timeout (s)",
-        default=CREDIBANCO_TIMEOUT_DEFAULT,
+        related="credibanco_terminal_id.timeout",
+        readonly=True,
+        string="Espera de respuesta (s)",
         help="Seconds to wait for the terminal's answer. It must outlive the "
              "terminal bridge's own timeouts (tef.ini: SHORT_TIMEOUT = 60 s for "
              "the device's first message plus LONG_TIMEOUT = 90 s for the "
@@ -69,46 +96,23 @@ class PosPaymentMethod(models.Model):
              "cashier sees its error instead of a browser-side one. Without a "
              "bound at all, a silent terminal would freeze the register.",
     )
-    # Recuperación automática: apagada hasta que Credibanco confirme que el
-    # datáfono responde la función 00 por TCP/IP (el DX4000 responde «03» sin
-    # datos, pruebas 9 y 12 del 2026-12-10). Encendida, solo se intenta antes de
-    # la conciliación guiada, nunca en su lugar.
     credibanco_auto_recovery = fields.Boolean(
+        related="credibanco_terminal_id.auto_recovery",
+        readonly=True,
         string="Automatic recovery (function 00)",
-        default=False,
         help="When a sale gets no definitive answer, first ask the terminal for "
              "its last transaction (function 00) and register it if the answer "
              "is an approval with the same cash register and amount. Any other "
-             "answer opens the guided reconciliation, as with this option off. "
+             "answer opens the guided recovery, as with this option off. "
              "Turn it on only after Credibanco confirms that the terminal "
              "answers the recovery over TCP/IP (the bridge maps its answer "
              "from functionsFields.ini since image dic_2026).",
     )
 
-    @api.constrains("credibanco_timeout")
-    def _check_credibanco_timeout(self):
-        """MOD-6: the browser must always be the last one to give up."""
+    @api.depends("credibanco_terminal_id")
+    def _compute_credibanco_terminal_key(self):
         for method in self:
-            if method.credibanco_timeout and method.credibanco_timeout < self.CREDIBANCO_TIMEOUT_MIN:
-                raise ValidationError(_(
-                    "Terminal Timeout (s) must be at least %s seconds: the "
-                    "browser has to wait longer than the terminal bridge "
-                    "(tef.ini: SHORT_TIMEOUT = 60 s plus LONG_TIMEOUT = 90 s), "
-                    "otherwise a sale the terminal is still processing would "
-                    "be left without an answer.",
-                    self.CREDIBANCO_TIMEOUT_MIN,
-                ))
-
-    # MOD-3 / C-2: la venta sin respuesta final de este datáfono vive en
-    # pos.credibanco.pending (un registro por método), no en el método: el
-    # núcleo prohíbe escribir un método de pago con una sesión abierta
-    # (`_is_write_forbidden`), que es justamente cuando se cobra.
-    credibanco_pending_ids = fields.One2many(
-        "pos.credibanco.pending",
-        "payment_method_id",
-        string="Venta pendiente en el datáfono",
-        readonly=True,
-    )
+            method.credibanco_terminal_key = method.credibanco_terminal_id.id or 0
 
     # Message positions of the terminal protocol, classified by the tax GROUP
     # instead of by tax id: the ids of a chart of accounts are meaningless in
@@ -173,6 +177,7 @@ class PosPaymentMethod(models.Model):
             "pos_websocket_port",
             "credibanco_timeout",
             "credibanco_auto_recovery",
+            "credibanco_terminal_key",
         ):
             if field not in result:
                 result.append(field)
@@ -203,36 +208,22 @@ class PosPaymentMethod(models.Model):
         "use_payment_terminal",
         "payment_method_type",
         "journal_id",
-        "pos_payment_terminal_name",
-        "pos_ip_host",
-        "pos_websocket_port",
+        "credibanco_terminal_id",
     )
-    def _check_credibanco_terminal_settings(self):
+    def _check_credibanco_terminal(self):
+        """Un método Credibanco necesita datáfono (C-2) y no puede ser efectivo.
+
+        El nombre, host, puerto, espera y recuperación se validan ahora en el
+        datáfono (``pos.credibanco.terminal``), que es donde se editan con la
+        caja abierta.
+        """
         for method in self.filtered(
             lambda pm: pm.use_payment_terminal == CREDIBANCO_TERMINAL
         ):
-            missing = [
-                label
-                for field, label in (
-                    ("pos_payment_terminal_name", _("el nombre de la terminal")),
-                    ("pos_ip_host", _("el host del puente")),
-                    ("pos_websocket_port", _("el puerto")),
-                )
-                if not method[field]
-            ]
-            if missing:
+            if not method.credibanco_terminal_id:
                 raise ValidationError(_(
-                    "La terminal Credibanco está incompleta: falta %s.",
-                    ", ".join(missing),
-                ))
-            # MOD-8/M-2: el datáfono usa el nombre como prefijo de cada trama.
-            # Se revalida al editar cualquier parámetro de la terminal.
-            name = method.pos_payment_terminal_name
-            if "_" in name or len(name) > TERMINAL_NAME_MAX:
-                raise ValidationError(_(
-                    "El nombre de la terminal debe tener máximo %(max)s "
-                    "caracteres y no contener guion bajo (_).",
-                    max=TERMINAL_NAME_MAX,
+                    "Elija el datáfono Credibanco del método «%s».",
+                    method.name,
                 ))
             if method.type == "cash":
                 raise ValidationError(_(
@@ -256,6 +247,11 @@ class PosPaymentMethod(models.Model):
             raise UserError(_(
                 "Only a Credibanco terminal method can manage a pending sale."
             ))
+        if not self.credibanco_terminal_id:
+            raise UserError(_(
+                "This method has no Credibanco terminal: its pending sale can "
+                "not be managed."
+            ))
 
     def credibanco_set_pending(self, positions, amount, order_uuid):
         """Register the sale this terminal is waiting a definitive answer for.
@@ -271,10 +267,30 @@ class PosPaymentMethod(models.Model):
         concurrent registration is also refused, never raised: the interface
         treats a server error as "do not send", and two tabs racing for the
         same terminal must end with one sale on it, not with an error.
+
+        Un datáfono archivado no recibe ventas nuevas: se responde
+        ``{"ok": False, "archived": True, "terminal": {...}}`` y la interfaz
+        muestra «Datáfono archivado» sin enviar nada. La regla vive aquí y no
+        solo en la interfaz: una pestaña con la configuración vieja en caché
+        también pasa por este RPC antes de cada venta. Anulación, cancelación
+        y recuperación de cobros ya hechos no pasan por aquí y siguen
+        permitidas.
         """
         self._credibanco_check_pending_access()
+        terminal = self.credibanco_terminal_id
+        if not terminal.active:
+            return {
+                "ok": False,
+                "archived": True,
+                "terminal": terminal._credibanco_pos_config(),
+            }
         Pending = self.env["pos.credibanco.pending"].sudo()
-        current = Pending.search([("payment_method_id", "=", self.id)], limit=1)
+        # Una venta pendiente por datáfono (no por método): crédito y débito
+        # comparten equipo, y mientras el datáfono esté ocupado no entra ningún
+        # cobro de ninguno de los dos.
+        current = Pending.search(
+            [("terminal_id", "=", self.credibanco_terminal_id.id)], limit=1
+        )
         if current:
             # SKIP LOCKED: another transaction holding the row is registering
             # or clearing a sale on this terminal right now.
@@ -287,12 +303,13 @@ class PosPaymentMethod(models.Model):
             with self.env.cr.savepoint():
                 pending = Pending.create({
                     "payment_method_id": self.id,
+                    "terminal_id": self.credibanco_terminal_id.id,
                     "positions": positions or "{}",
                     "amount": float(amount or 0.0),
                     "order_uuid": order_uuid or False,
                 })
         except psycopg2.errors.UniqueViolation:
-            # Another tab created the row first (UNIQUE(payment_method_id)).
+            # Another tab created the row first (UNIQUE(terminal_id)).
             # Its row is not visible in this snapshot, so it is not described.
             return {"ok": False, "pending": {}}
         return {"ok": True, "pending_at": pending.sent_at}
@@ -307,7 +324,9 @@ class PosPaymentMethod(models.Model):
         because the sale may have been approved on the terminal.
         """
         self._credibanco_check_pending_access()
-        domain = [("payment_method_id", "=", self.id)]
+        # Por datáfono: libera la venta de cualquiera de los métodos que usan
+        # el mismo equipo (la registró el que cobró).
+        domain = [("terminal_id", "=", self.credibanco_terminal_id.id)]
         if order_uuid:
             domain.append(("order_uuid", "=", order_uuid))
         pendings = self.env["pos.credibanco.pending"].sudo().search(domain)
@@ -317,7 +336,7 @@ class PosPaymentMethod(models.Model):
                     "Credibanco: venta pendiente liberada sin conciliar en %s "
                     "(pedido %s, monto %s, enviada %s) por el usuario %s, "
                     "cajero %s",
-                    self.display_name,
+                    self.credibanco_terminal_id.display_name,
                     pending.order_uuid,
                     pending.amount,
                     pending.sent_at,
@@ -328,9 +347,20 @@ class PosPaymentMethod(models.Model):
         return True
 
     def credibanco_get_pending(self):
-        """Fresh pending state, read before every new charge (C-2)."""
+        """Fresh pending state + terminal settings, read before every new charge.
+
+        C-2: además de la venta pendiente (una por datáfono), devuelve la
+        configuración vigente del datáfono, que la interfaz aplica al siguiente
+        cobro: un cambio hecho con la caja abierta llega al equipo sin
+        recargar la sesión.
+        """
         self._credibanco_check_pending_access()
+        terminal = self.credibanco_terminal_id
         pending = self.env["pos.credibanco.pending"].sudo().search(
-            [("payment_method_id", "=", self.id)], limit=1
+            [("terminal_id", "=", terminal.id)], limit=1
         )
-        return pending._credibanco_as_dict() if pending else False
+        result = pending._credibanco_as_dict() if pending else {}
+        result["terminal"] = (
+            terminal._credibanco_pos_config() if terminal else False
+        )
+        return result

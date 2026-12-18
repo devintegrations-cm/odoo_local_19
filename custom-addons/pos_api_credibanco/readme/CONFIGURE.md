@@ -1,25 +1,46 @@
-## Método de pago
+## Datáfono
 
-Ir a *Punto de venta › Configuración › Métodos de pago* (o *Credibanco Settings*, que lista los
-métodos con su terminal) y abrir el método que cobra con el datáfono. El método no se puede editar
-con una sesión de caja abierta: cerrar las sesiones antes.
+Cada datáfono físico es un registro en *Punto de venta › Configuración › Datáfonos Credibanco*. Se
+puede editar **con la caja abierta**: el cambio se aplica en el siguiente cobro, sin cerrar la
+sesión ni recargar el POS. Cada cambio queda en el historial del datáfono, con quién y cuándo.
 
-![Método de pago: integración con Credibanco y bloque Datáfono Credibanco](../static/description/01_metodo_pago.png)
+![Datáfono Credibanco: conexión editable con la caja abierta e historial de cambios](../static/description/10_datafono.png)
 
-1. **Integración** = *Terminal* e **Integrar con** = *Credibanco*. *Integrar con* solo aparece con
-   un diario de banco. Al elegir Credibanco aparece el bloque **Datáfono Credibanco**.
+1. **Nombre**: descriptivo, para reconocer el equipo (p. ej. «Zona G · Caja 1»).
 2. **Nombre de la terminal**: el nombre que el puente asocia a la IP del datáfono en `tcpIp.ini`
-   (`IP_DATAF_<IP del datáfono> = <nombre>`). Máximo 12 caracteres y sin «_». No tiene valor por
-   defecto: vacío, el POS no envía nada (la neutralización de staging lo vacía a propósito para que
-   una base de pruebas no llegue a un datáfono real).
-   **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
+   (`IP_DATAF_<IP del datáfono> = <nombre>`). Máximo 12 caracteres y sin «_». Vacío, el POS no envía
+   nada: la neutralización de staging lo vacía a propósito para que una base de pruebas no llegue a
+   un datáfono real.
+3. **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
    caja (`localhost` si el POS se abre en el mismo PC). Esa IP debe ser fija o tener una reserva DHCP.
    **Puerto**: el del WebSocket del puente, `8080`.
-3. **Espera de respuesta (s)**: `160` por defecto, mínimo `160`. Debe cubrir lo que el cliente TEF
+4. **Espera de respuesta (s)**: `160` por defecto, mínimo `160`. Debe cubrir lo que el cliente TEF
    puede esperar al datáfono (`SHORT_TIMEOUT` + `LONG_TIMEOUT` de `tef.ini`) para que el primero en
    rendirse sea el datáfono y el cajero vea su respuesta.
    **Recuperación automática (función 00)**: dejarla **apagada** hasta que Credibanco confirme que
    el DX4000 responde la recuperación por TCP/IP. En las pruebas respondió `03` sin datos.
+5. **Activo**: archivar un datáfono que se retira. Un datáfono archivado no recibe **ventas
+   nuevas** (lo rechaza el servidor, aunque la caja tenga la configuración vieja en memoria) y el
+   POS lo dice. La anulación, la cancelación y la recuperación de cobros ya hechos en ese datáfono
+   siguen permitidas, para que archivarlo no deje un cobro sin salida.
+
+Solo los responsables del POS editan datáfonos; los cajeros no.
+
+## Método de pago
+
+Ir a *Punto de venta › Configuración › Métodos de pago* y abrir el método que cobra con el datáfono.
+El método no se puede editar con una sesión de caja abierta (regla del núcleo de Odoo): elegir el
+datáfono con las sesiones cerradas. Lo demás se corrige después en el datáfono, con la caja abierta.
+
+![Método de pago: el datáfono que usa y sus datos en solo lectura](../static/description/01_metodo_pago.png)
+
+1. **Integración** = *Terminal* e **Integrar con** = *Credibanco*. *Integrar con* solo aparece con
+   un diario de banco. Al elegir Credibanco aparece el bloque **Datáfono Credibanco**.
+2. **Datáfono**: el equipo con el que cobra el método. Crédito y débito de una caja pueden usar el
+   **mismo** datáfono; en ese caso comparten la venta pendiente: mientras una venta espera respuesta,
+   el equipo no acepta otra de ninguno de los dos métodos.
+3. Debajo se ven, en solo lectura, el nombre de la terminal, el host, el puerto, la espera y la
+   recuperación del datáfono elegido.
 
 Además: el **Diario** debe ser de banco y el método debe estar en los **Puntos de venta** que lo usan.
 
@@ -34,10 +55,11 @@ un pago aprobado desde la línea y cobrar por otro medio antes de pulsar *Valida
 ## Voucher en el recibo
 
 En *Punto de venta › Configuración › Ajustes*, sección **Facturas y recibos**, la casilla **Voucher
-Credibanco en el recibo** (activada por defecto) imprime debajo de cada pago con tarjeta los datos
+Credibanco en el recibo** (apagada por defecto) imprime debajo de cada pago con tarjeta los datos
 del voucher: franquicia, últimos 4, aprobación, recibo, RRN, fecha y, en crédito, las cuotas.
-Apagarla en las tiendas que entregan el voucher que imprime el datáfono o lo envían por SMS: el
-recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto. Como todos los
+Apagada, el recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto, y el
+voucher se entrega impreso por el datáfono o por SMS; activarla en las tiendas que lo quieran en
+el recibo. Como todos los
 ajustes del POS, se aplica al abrir la siguiente sesión de caja.
 
 ![Ajustes del punto de venta: voucher Credibanco en el recibo](../static/description/09_voucher_recibo.png)
@@ -56,4 +78,5 @@ ajustes del POS, se aplica al abrir la siguiente sesión de caja.
 - **Propina**: se toma del producto de propina del punto de venta y viaja en la posición 81.
 - **Campo 80** (base de devolución de IVA): va siempre en `0`, como pide la especificación 1.26.
 
-Los cambios se ven en el POS después de volver a entrar a la sesión.
+Los cambios del **datáfono** se aplican en el siguiente cobro. Los del **método de pago** y los
+**ajustes del punto de venta** se ven después de volver a entrar a la sesión.

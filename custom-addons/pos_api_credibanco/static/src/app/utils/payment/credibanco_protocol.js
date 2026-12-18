@@ -9,7 +9,7 @@
  */
 
 // RECOVER es la función 00 (recuperación de la última transacción). Solo se
-// usa con «Recuperación automática» encendida en el método: hoy el DX4000 la
+// usa con «Recuperación automática» encendida en el datáfono: hoy el DX4000 la
 // responde 03 sin datos por TCP/IP, y un resultado incierto se resuelve con la
 // conciliación guiada contra F1 Consulta (MOD-3).
 export const TRANSACTION = {

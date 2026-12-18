@@ -70,8 +70,8 @@ la venta debe quedar pendiente.
 ## Venta pendiente y conciliación
 
 1. Antes de enviar la venta, `credibanco_set_pending` registra la pendiente en
-   `pos.credibanco.pending` (una por método de pago, con bloqueo de fila). Si el servidor la
-   rechaza o no responde, la trama no sale.
+   `pos.credibanco.pending` (una por **datáfono**, con bloqueo de fila: crédito y débito que comparten
+   equipo comparten la pendiente). Si el servidor la rechaza o no responde, la trama no sale.
 2. Una respuesta definitiva la limpia (`credibanco_clear_pending`, acotado al pedido).
 3. Una respuesta incierta la deja y abre `reconcileSalePending`. Lo que el cajero elige se sella en
    el pago (`credibanco_stamp_reconciliation`) y **el pedido se sincroniza siempre**, porque al
@@ -99,17 +99,21 @@ Escenarios (`--outcome`): `approved`, `rejected`, `no-answer`, `pending` (03, ab
 `recover` (03 y la función 00 la entrega aprobada), `bre-b`, `unknown-code`, `empty-answer`,
 `bad-lrc`.
 
-Para que el POS hable con el simulador, el método de pago debe apuntar a su host y puerto. Con una
-sesión abierta el método no se puede editar; en ese caso basta cambiar el puerto solo en la pestaña,
-desde la consola del navegador:
+Para que el POS hable con el simulador, el **datáfono** del método debe apuntar a su host y puerto.
+Desde 19.0.1.2.0 se hace con la caja abierta: en *Punto de venta › Configuración › Datáfonos
+Credibanco* se cambia el **Puerto** del datáfono (p. ej. `8090`) y se guarda; el siguiente cobro va al
+simulador, sin recargar. Para volver al puente real se deja otra vez `8080`. La configuración que
+devuelve el servidor antes de cada cobro manda sobre la que el navegador guardó al abrir la sesión.
 
-```js
-odoo.__WOWL_DEBUG__.root.env.services.pos.models["pos.payment.method"].get(<id>).pos_websocket_port = 8090;
-```
+`--name` debe ser igual al **Nombre de la terminal** del datáfono. El simulador valida el prefijo de
+la trama como el equipo real: con otro nombre no responde (imprime «sin respuesta, a proposito») y el
+POS, al agotar la espera, deja la venta pendiente y abre la conciliación guiada.
 
-El POS guarda ese cambio en los datos locales del navegador y **recargar no lo deshace**: al terminar
-de usar el simulador hay que devolver el puerto del puente con la misma línea (`= "8080"`). Si no, el
-cobro real falla con «Error en la petición al datafono» y el puente no registra ninguna conexión.
+Hasta 19.0.1.1.x el método no se podía editar con la caja abierta y el puerto se cambiaba solo en la
+pestaña, desde la consola
+(`odoo.__WOWL_DEBUG__.root.env.services.pos.models["pos.payment.method"].get(<id>).pos_websocket_port = 8090`).
+Ese cambio quedaba en los datos locales del navegador y recargar no lo deshacía: había que volver a
+`"8080"` con la misma línea.
 
 ## Pruebas
 
@@ -127,17 +131,18 @@ las tramas reales byte a byte, la lectura de respuestas, la conciliación, la te
 | `static/src/app/utils/payment/credibanco_protocol.js` | Tramas, LRC, lectura de respuestas, códigos y mensajes. Sin dependencias de Odoo |
 | `static/src/app/utils/payment/credibanco_transport.js` | WebSocket con espera, una petición a la vez |
 | `static/src/app/utils/payment/credibanco_terminal.js` | `PaymentInterface` registrada como `credibanco`: venta, anulación, bloqueo por pendiente, recuperación automática |
-| `static/src/app/utils/payment/credibanco_reconcile.js` | Conciliación guiada y RPC de la pendiente y el sello |
+| `static/src/app/utils/payment/credibanco_reconcile.js` | Recuperación guiada (también *Recuperar venta* desde «Tipo de pago»), RPC de la pendiente y el sello |
 | `static/src/app/utils/payment/credibanco_integrity.js` | Qué pedido tiene un pago Credibanco sin resolver |
 | `static/src/app/components/popups/` | Diálogo de conciliación, resumen de valores, bloqueo del cierre |
 | `static/src/app/services/pos_store_credibanco.js` | Bloqueo de borrado y conciliación al arrancar |
 | `static/src/app/screens/payment_screen/` | Tipo de pago, botones y bloqueos de la línea |
 | `static/src/app/screens/receipt_screen/` | Título del pago por tipo de tarjeta y voucher en el recibo (ajuste `credibanco_receipt_voucher` de `pos.config`) |
-| `models/pos_payment_methods.py` | Campos del datáfono, validaciones, impuestos, RPC de la pendiente |
-| `models/pos_credibanco_pending.py` | Venta pendiente por método |
+| `models/pos_credibanco_terminal.py` | Datáfono (`pos.credibanco.terminal`): configuración editable con la caja abierta, validaciones, historial |
+| `models/pos_payment_methods.py` | Datáfono del método y campos `related`, impuestos, RPC de la pendiente y de la configuración vigente |
+| `models/pos_credibanco_pending.py` | Venta pendiente, una por datáfono |
 | `models/pos_payment.py`, `models/pos_payment_credibanco.py` | Respuesta, franquicia, conciliación y desglose del pago |
-| `migrations/` | Desde 17 (`19.0.1.0.0`) y espera de respuesta (`19.0.1.0.5`, `19.0.1.1.0`) |
-| `data/neutralize.sql` | Base neutralizada: sin nombre de terminal y host que no resuelve |
+| `migrations/` | Desde 17 (`19.0.1.0.0`), espera de respuesta (`19.0.1.0.5`, `19.0.1.1.0`) y datáfonos (`19.0.1.2.0`) |
+| `data/neutralize.sql` | Base neutralizada: datáfonos sin nombre de terminal y host que no resuelve, antes o después de migrar |
 | `tools/credibanco_fake_terminal.py` | Simulador de datáfono (Odoo no lo carga) |
 
 ## Licencia

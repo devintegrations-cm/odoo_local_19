@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+    <!--
+        Mismo patrón que el del núcleo para pos.payment.method
+        (rule_pos_payment_method_multi_company): cada compañía ve solo sus
+        datáfonos, para que un datáfono no aparezca como opción en la caja de
+        otra compañía.
+    -->
+    <record id="pos_credibanco_terminal_multi_company" model="ir.rule">
+        <field name="name">Datáfonos Credibanco: multi-compañía</field>
+        <field name="model_id" ref="model_pos_credibanco_terminal"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+    </record>
+</odoo>

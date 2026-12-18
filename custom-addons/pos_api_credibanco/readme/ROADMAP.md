@@ -31,16 +31,25 @@
   puente pueden obligarse a conciliar.
 - **Impuestos mixtos.** Si el pedido tiene al menos un impuesto IVA, INC o Impoconsumo, los de otros
   grupos no se informan y el cobro sigue, como en 17.
-- **Interfaz.** La lista *Credibanco Settings* muestra todos los métodos de pago y algunos títulos en
-  inglés. Los mensajes del POS están en español en el código, sin traducción.
+- **Interfaz.** Algunos títulos del método de pago siguen en inglés. Los mensajes del POS están en
+  español en el código, sin traducción.
+- **Columnas viejas del método.** Tras la migración a 19.0.1.2.0, `pos_payment_terminal_name`,
+  `pos_ip_host`, `pos_websocket_port` y `credibanco_timeout` quedan en la tabla
+  `pos_payment_method` sin uso, como respaldo. Borrarlas en una versión posterior.
+- **Nombre de terminal repetido.** No hay restricción de unicidad por compañía: en staging hay dos
+  datáfonos `datafzg` (crédito en 8081, débito en 8080) que la migración deja separados. Unirlos a
+  mano y, con los datos limpios, evaluar la restricción.
 
 ## Componentes
 
-- `models/pos_payment_methods.py`: terminal `credibanco` en la selección del núcleo, campos del
-  datáfono (nombre, host, puerto, espera, recuperación automática), validaciones, carga al POS, mapa
-  de impuestos por grupo y RPC de la venta pendiente (`credibanco_set_pending`,
-  `credibanco_clear_pending`, `credibanco_get_pending`).
-- `models/pos_credibanco_pending.py`: venta pendiente por método (`pos.credibanco.pending`, una por
+- `models/pos_credibanco_terminal.py`: el datáfono (`pos.credibanco.terminal`): nombre de la
+  terminal, host, puerto, espera, recuperación automática, validaciones e historial. Editable con
+  la caja abierta.
+- `models/pos_payment_methods.py`: terminal `credibanco` en la selección del núcleo, datáfono del
+  método y sus campos `related`, carga al POS, mapa de impuestos por grupo y RPC de la venta
+  pendiente (`credibanco_set_pending`, `credibanco_clear_pending`, `credibanco_get_pending`, que
+  también devuelve la configuración vigente del datáfono).
+- `models/pos_credibanco_pending.py`: venta pendiente (`pos.credibanco.pending`, una por
   datáfono). La escriben los RPC con `sudo` y bloqueo de fila; el POS solo la lee.
 - `models/pos_payment.py`: campos `credibanco_*` del pago (aprobación, franquicia, respuesta, venta
   pendiente, 42/53/83 enviados, anulación, conciliación) y el sello
@@ -48,8 +57,9 @@
 - `models/pos_payment_credibanco.py` y `static/data/fields_credibanco.json`: desglose de la
   respuesta y etiquetas de cada posición.
 - `wizard/`: *Agregar información*, solo para responsables del POS.
-- `views/`: bloque del método de pago, menú *Credibanco Settings*, grupos «Información del
-  datáfono» y «Conciliación» del pago, columna de franquicia y filtro «Conciliados manualmente».
+- `views/`: datáfono (lista, formulario e historial), bloque del método de pago, menú *Datáfonos
+  Credibanco*, grupos «Información del
+  datáfono» y «Recuperación de venta» del pago, columna de franquicia y filtro «Recuperadas manualmente».
 - `static/src/app/utils/payment/credibanco_protocol.js`: tramas 01/02/00, LRC, lectura de
   respuestas, lista de rechazos definitivos, `answerMatches` y mensajes por código. Sin
   dependencias de Odoo.
@@ -66,10 +76,11 @@
   conciliación al arrancar el POS.
 - `static/src/app/components/popups/closing_popup/`: impide cerrar la caja con esos pedidos.
 - `static/src/app/screens/payment_screen/`: tipo de pago, bloqueos de borrado y de *Forzar
-  terminación*, y botones *Enviar a Datafono* / *Conciliar venta*.
-- `migrations/`: 19.0.1.0.0 (desde 17), 19.0.1.0.5 y 19.0.1.1.0 (espera de respuesta).
-- `data/neutralize.sql`: en una base neutralizada, métodos sin nombre de terminal y con un host que
-  no resuelve.
+  terminación*, y botones *Enviar a Datafono* / *Recuperar venta*.
+- `migrations/`: 19.0.1.0.0 (desde 17), 19.0.1.0.5 y 19.0.1.1.0 (espera de respuesta) y
+  19.0.1.2.0 (datáfonos).
+- `data/neutralize.sql`: en una base neutralizada, datáfonos sin nombre de terminal y con un host que
+  no resuelve (también las columnas viejas si la base aún no migró).
 - `tools/credibanco_fake_terminal.py`: simulador de datáfono para desarrollo (`--outcome approved |
   rejected | no-answer | pending | recover | bre-b | unknown-code | empty-answer | bad-lrc`,
   `--selftest`). Odoo no lo carga.
@@ -96,6 +107,8 @@
   `afterProcessServerData`, `ClosePosPopup.closeSession` y la plantilla
   `point_of_sale.PaymentScreenPaymentLines`.
 - **Tests.** `tests/test_pos_payment_method.py` (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 49 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos),
+  `tests/test_credibanco_terminal.py` (datáfono, edición con la caja abierta, venta pendiente por
+  datáfono, migración 19.0.1.2.0) —78 pruebas en total— y 86 pruebas Hoot en
   `static/tests/unit/` (tramas reales byte a byte, conciliación, terminal, recarga):
   `/web/tests?filter=pos_api_credibanco`.

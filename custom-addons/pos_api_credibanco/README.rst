@@ -34,17 +34,17 @@ El módulo está diseñado para que **ningún cobro quede en un estado dudoso**:
   pendiente en Odoo. Solo una respuesta definitiva la libera: aprobada, o rechazada por el datáfono
   (02, 05, 06, 09 a 12, 15). Mientras exista, ese datáfono no acepta otro cobro, el pedido no se
   puede borrar y la caja no se puede cerrar.
-- **Conciliación guiada.** Si la respuesta no es definitiva (03, 13, 99, código desconocido,
+- **Recuperación guiada.** Si la respuesta no es definitiva (03, 13, 99, código desconocido,
   respuesta ilegible, conexión cortada o tiempo agotado), el POS pide consultar la venta en el
-  datáfono con **F1 Consulta** y registrar lo que muestra. Cada conciliación manual queda sellada en
+  datáfono con **F1 Consulta** y registrar lo que muestra. Cada recuperación manual queda sellada en
   el servidor con quién, cuándo, qué cajero y qué nota.
 - **Recuperación automática (función 00)**, opcional y apagada por defecto. Encendida, el POS pide
   primero la última transacción al datáfono y solo la registra si coincide en monto, caja y
-  transacción; si no, abre la misma conciliación guiada.
+  transacción; si no, abre la misma recuperación guiada.
 - **Anulación** de un pago aprobado antes de validar el pedido (F6 Anulación en el datáfono), que
   queda como una **línea de pago negativa**. Los pagos BRE-B no se pueden anular.
 - **Trazabilidad**: cada pago guarda la respuesta completa del datáfono, la franquicia y los datos
-  enviados (caja, transacción y cajero) para poder anularlo o conciliarlo.
+  enviados (caja, transacción y cajero) para poder anularlo o recuperarlo.
 
 Se integra con el marco de terminales de pago de Odoo 19 (``use_payment_terminal = 'credibanco'``),
 que es el que evita dos pagos electrónicos a la vez y maneja los estados de la línea.
@@ -101,36 +101,73 @@ Migración
 - **19.0.1.1.0** (``post-migration.py``): espera de respuesta por debajo de 160 s → 160 s; un valor
   mayor elegido a mano se respeta. El modelo ``pos.credibanco.pending`` y los campos de conciliación
   y franquicia se crean vacíos.
+- **19.0.1.2.0** (``post-migration.py``): crea los **datáfonos** (``pos.credibanco.terminal``) con la
+  configuración de los métodos Credibanco y enlaza cada método con el suyo. El datáfono es el
+  equipo de **una caja**: los métodos de la misma caja con el mismo nombre de terminal (crédito y
+  débito) quedan en un solo datáfono; cajas distintas nunca se fusionan, aunque repitan el nombre.
+  Si los métodos de un grupo difieren en host o puerto, el datáfono toma la configuración del que
+  está en ``8080`` (si ninguno o varios, la del de menor id) y el log avisa lo descartado. Un método
+  sin nombre de terminal (neutralizado) o sin caja tiene su propio datáfono. La espera queda en
+  160 s como mínimo y la recuperación automática encendida solo si todos los métodos del grupo la
+  tenían. La venta pendiente pasa a ser una por datáfono: las que sobran o son de métodos que ya no
+  son Credibanco se borran con un aviso en el log por cada una (revisar F1 Consulta). Se puede
+  ejecutar más de una vez. Las columnas viejas del método quedan en la base sin uso, como
+  respaldo.
 
 Configuration
 =============
 
-Método de pago
---------------
+Datáfono
+--------
 
-Ir a *Punto de venta › Configuración › Métodos de pago* (o *Credibanco Settings*, que lista los
-métodos con su terminal) y abrir el método que cobra con el datáfono. El método no se puede editar
-con una sesión de caja abierta: cerrar las sesiones antes.
+Cada datáfono físico es un registro en *Punto de venta › Configuración › Datáfonos Credibanco*. Se
+puede editar **con la caja abierta**: el cambio se aplica en el siguiente cobro, sin cerrar la
+sesión ni recargar el POS. Cada cambio queda en el historial del datáfono, con quién y cuándo.
 
-.. figure:: ../static/description/01_metodo_pago.png
-   :alt: Método de pago: integración con Credibanco y bloque Datáfono Credibanco
+.. figure:: ../static/description/10_datafono.png
+   :alt: Datáfono Credibanco: conexión editable con la caja abierta e historial de cambios
 
-   Método de pago: integración con Credibanco y bloque Datáfono Credibanco
+   Datáfono Credibanco: conexión editable con la caja abierta e historial de cambios
 
-1. **Integración** = *Terminal* e **Integrar con** = *Credibanco*. *Integrar con* solo aparece con
-   un diario de banco. Al elegir Credibanco aparece el bloque **Datáfono Credibanco**.
+1. **Nombre**: descriptivo, para reconocer el equipo (p. ej. «Zona G · Caja 1»).
 2. **Nombre de la terminal**: el nombre que el puente asocia a la IP del datáfono en ``tcpIp.ini``
-   (``IP_DATAF_<IP del datáfono> = <nombre>``). Máximo 12 caracteres y sin «_». No tiene valor por
-   defecto: vacío, el POS no envía nada (la neutralización de staging lo vacía a propósito para que
-   una base de pruebas no llegue a un datáfono real).
-   **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
+   (``IP_DATAF_<IP del datáfono> = <nombre>``). Máximo 12 caracteres y sin «_». Vacío, el POS no envía
+   nada: la neutralización de staging lo vacía a propósito para que una base de pruebas no llegue a
+   un datáfono real.
+3. **Host del puente**: IP o nombre del PC donde corre el puente, tal como lo ve el navegador de la
    caja (``localhost`` si el POS se abre en el mismo PC). Esa IP debe ser fija o tener una reserva DHCP.
    **Puerto**: el del WebSocket del puente, ``8080``.
-3. **Espera de respuesta (s)**: ``160`` por defecto, mínimo ``160``. Debe cubrir lo que el cliente TEF
+4. **Espera de respuesta (s)**: ``160`` por defecto, mínimo ``160``. Debe cubrir lo que el cliente TEF
    puede esperar al datáfono (``SHORT_TIMEOUT`` + ``LONG_TIMEOUT`` de ``tef.ini``) para que el primero en
    rendirse sea el datáfono y el cajero vea su respuesta.
    **Recuperación automática (función 00)**: dejarla **apagada** hasta que Credibanco confirme que
    el DX4000 responde la recuperación por TCP/IP. En las pruebas respondió ``03`` sin datos.
+5. **Activo**: archivar un datáfono que se retira. Un datáfono archivado no recibe **ventas
+   nuevas** (lo rechaza el servidor, aunque la caja tenga la configuración vieja en memoria) y el
+   POS lo dice. La anulación, la cancelación y la recuperación de cobros ya hechos en ese datáfono
+   siguen permitidas, para que archivarlo no deje un cobro sin salida.
+
+Solo los responsables del POS editan datáfonos; los cajeros no.
+
+Método de pago
+--------------
+
+Ir a *Punto de venta › Configuración › Métodos de pago* y abrir el método que cobra con el datáfono.
+El método no se puede editar con una sesión de caja abierta (regla del núcleo de Odoo): elegir el
+datáfono con las sesiones cerradas. Lo demás se corrige después en el datáfono, con la caja abierta.
+
+.. figure:: ../static/description/01_metodo_pago.png
+   :alt: Método de pago: el datáfono que usa y sus datos en solo lectura
+
+   Método de pago: el datáfono que usa y sus datos en solo lectura
+
+1. **Integración** = *Terminal* e **Integrar con** = *Credibanco*. *Integrar con* solo aparece con
+   un diario de banco. Al elegir Credibanco aparece el bloque **Datáfono Credibanco**.
+2. **Datáfono**: el equipo con el que cobra el método. Crédito y débito de una caja pueden usar el
+   **mismo** datáfono; en ese caso comparten la venta pendiente: mientras una venta espera respuesta,
+   el equipo no acepta otra de ninguno de los dos métodos.
+3. Debajo se ven, en solo lectura, el nombre de la terminal, el host, el puerto, la espera y la
+   recuperación del datáfono elegido.
 
 Además: el **Diario** debe ser de banco y el método debe estar en los **Puntos de venta** que lo usan.
 
@@ -150,10 +187,11 @@ Voucher en el recibo
 --------------------
 
 En *Punto de venta › Configuración › Ajustes*, sección **Facturas y recibos**, la casilla **Voucher
-Credibanco en el recibo** (activada por defecto) imprime debajo de cada pago con tarjeta los datos
+Credibanco en el recibo** (apagada por defecto) imprime debajo de cada pago con tarjeta los datos
 del voucher: franquicia, últimos 4, aprobación, recibo, RRN, fecha y, en crédito, las cuotas.
-Apagarla en las tiendas que entregan el voucher que imprime el datáfono o lo envían por SMS: el
-recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto. Como todos los
+Apagada, el recibo conserva el tipo de pago (*Tarjeta crédito*, *Tarjeta débito*) y el monto, y el
+voucher se entrega impreso por el datáfono o por SMS; activarla en las tiendas que lo quieran en
+el recibo. Como todos los
 ajustes del POS, se aplica al abrir la siguiente sesión de caja.
 
 .. figure:: ../static/description/09_voucher_recibo.png
@@ -176,7 +214,8 @@ Lo que no se configura
 - **Propina**: se toma del producto de propina del punto de venta y viaja en la posición 81.
 - **Campo 80** (base de devolución de IVA): va siempre en ``0``, como pide la especificación 1.26.
 
-Los cambios se ven en el POS después de volver a entrar a la sesión.
+Los cambios del **datáfono** se aplican en el siguiente cobro. Los del **método de pago** y los
+**ajustes del punto de venta** se ven después de volver a entrar a la sesión.
 
 Usage
 =====
@@ -221,50 +260,76 @@ Según la respuesta:
 - **Rechazo definitivo** (02, 05, 06, 09 a 12, 15): se muestra el motivo, la línea queda en
   *Transacción cancelada* y se puede reenviar o eliminar. No queda venta pendiente.
 - **Sin respuesta final** (03, 13, 99, código desconocido, respuesta ilegible, conexión cortada o
-  tiempo agotado): la venta **puede estar aprobada** en el datáfono. Se abre la conciliación guiada.
+  tiempo agotado): la venta **puede estar aprobada** en el datáfono. Se abre la recuperación guiada.
 
 **Propina**: si el pedido tiene propina, viaja aparte en la posición 81 y el TOTAL (40) es el monto
 de la línea menos esa propina, así que el datáfono cobra exactamente el monto de la línea. En un
 pago parcial la propina se prorratea por la parte del pedido que cubre el cobro.
 
-Conciliación guiada
--------------------
+Recuperar una venta sin respuesta
+---------------------------------
+
+En el POS se habla de **recuperar** la venta, no de conciliarla: en contabilidad conciliar es
+cuadrar el banco contra los libros, que es otra cosa.
 
 Cuando una venta queda sin respuesta final, el diálogo muestra el monto, la caja (42), la
 transacción (53) y la hora del envío. En el datáfono, pulsar **F1 Consulta** y elegir lo que
 muestra:
 
 .. figure:: ../static/description/06_conciliacion.png
-   :alt: Conciliación guiada: lo que muestra F1 Consulta
+   :alt: Recuperación guiada: lo que muestra F1 Consulta
 
-   Conciliación guiada: lo que muestra F1 Consulta
+   Recuperación guiada: lo que muestra F1 Consulta
 
 - **La compra aparece APROBADA**: digitar la **autorización** (6 letras o números), el **recibo**
   (hasta 6 dígitos) y el **monto** tal como los muestra el datáfono. El monto debe coincidir con el
-  enviado. La línea queda pagada con conciliación *Manual*.
+  enviado. La línea queda pagada con origen *Recuperación manual*.
 - **No aparece, o aparece rechazada**: pide confirmar y deja la línea para reintentar el cobro.
 - **Aparece una ANULACIÓN u otra operación**: no cambia nada; la venta sigue pendiente y hay que
   avisar a IT.
-- **Cerrar**: deja la venta pendiente. La línea muestra **Conciliar venta** para retomarla.
+- **Cerrar**: deja la venta pendiente. La línea muestra **Recuperar venta** para retomarla.
 
 .. figure:: ../static/description/07_conciliacion_aprobada.png
-   :alt: Conciliación de una compra aprobada
+   :alt: Recuperación de una compra aprobada
 
-   Conciliación de una compra aprobada
+   Recuperación de una compra aprobada
 
 Mientras la venta esté pendiente:
 
 - Ese datáfono no acepta otro cobro, tampoco desde otra pestaña ni otro pedido («Venta pendiente en
   el datáfono»). Si el pedido de la pendiente ya no está en esa caja y pasó la espera, el aviso
-  ofrece **Verifiqué F1: liberar**; cada liberación queda en el log del servidor.
+  indica consultar F1: si aparece aprobada se registra con **Recuperar venta** (ver abajo); si no
+  aparece, **Verifiqué F1: liberar**. Cada liberación queda en el log del servidor.
 - No se puede validar el pedido, borrarlo ni cerrar la caja.
 - Eliminar la línea pide **Verifiqué que no fue aprobada: eliminar**, y libera la pendiente.
-- Si el POS se recarga, la conciliación se vuelve a abrir sola al arrancar.
+- Si el POS se recarga, la recuperación se vuelve a abrir sola al arrancar.
 
-Con la **Recuperación automática (función 00)** encendida en el método, el POS intenta primero un
-solo pedido de la última transacción. La registra con conciliación *Terminal* y la nota «Recuperada
+Con la **Recuperación automática (función 00)** encendida en el datáfono, el POS intenta primero un
+solo pedido de la última transacción. La registra con origen *Datáfono* y la nota «Recuperada
 del datáfono (función 00)» solo si responde 00 con el mismo monto y, si vienen, la misma caja y
-transacción. Con cualquier otra respuesta abre la conciliación guiada.
+transacción. Con cualquier otra respuesta abre la recuperación guiada.
+
+Recuperar una venta cuyo pedido se perdió
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Si el POS se apagó con una venta en el aire y su pedido no volvió (se abrió en otro equipo, se
+limpió el navegador o se eliminó el pedido), la venta sigue registrada en el servidor como
+pendiente del datáfono. Para llevarla al pedido del cliente:
+
+1. Armar el pedido y tocar el método Credibanco. En **Tipo de pago** elegir **Recuperar venta**.
+   No se envía nada al datáfono.
+2. El diálogo muestra la venta pendiente: monto, método con que se envió, caja (42), transacción
+   (53) y hora. En el datáfono, pulsar **F1 Consulta**.
+3. **La compra aparece APROBADA**: digitar autorización, recibo y monto. El pago queda en este
+   pedido con el **método con que se envió** (crédito o débito, lo que va a la DIAN), el voucher y
+   la nota «Recuperada en otro pedido (F1 Consulta)»; el datáfono queda libre.
+   **No aparece**: el datáfono queda libre y se cobra normalmente.
+
+El POS no deja recuperar si el datáfono no tiene una venta pendiente (no se registra un pago con
+tarjeta sin prueba de que salió al datáfono), si la venta es tan reciente que puede seguir en curso,
+si su pedido sigue en la caja con el pago pendiente (se recupera allá, con **Recuperar venta** en
+la línea), o si el monto supera el saldo del pedido. Y una venta ya recuperada o liberada no se
+puede registrar otra vez como aprobada desde su pedido viejo, si este reaparece.
 
 Anular un pago aprobado
 -----------------------
@@ -277,16 +342,17 @@ tener saldo pendiente: se cobra por otro medio o se cancela. La línea de anulac
 borrar.
 
 Los pagos **BRE-B** no se pueden anular desde el POS: el adquirente rechaza la anulación. Si la
-anulación queda sin respuesta final, se concilia igual que una venta, comparando autorización y
+anulación queda sin respuesta final, se recupera igual que una venta, comparando autorización y
 recibo con los del pago original.
 
 Información del pago en el backend
 ----------------------------------
 
 En *Punto de venta › Órdenes › Pagos*, la ficha de un pago Credibanco muestra el número de
-aprobación, la franquicia y el desglose de la respuesta del datáfono, y el grupo **Conciliación**:
-*Terminal* (respuesta del datáfono) o *Manual* (conciliación guiada), quién concilió, el cajero
-responsable, cuándo y la nota. El filtro **Conciliados manualmente** de la lista de pagos sirve para
+aprobación, la franquicia y el desglose de la respuesta del datáfono, y el grupo **Recuperación de
+venta**: el **Origen del resultado**, *Datáfono* (su respuesta) o *Recuperación manual* (F1
+Consulta), quién la recuperó, el cajero responsable, cuándo y la nota. El filtro **Recuperadas
+manualmente** de la lista de pagos sirve para
 revisarlos. Un responsable del POS puede agregar un concepto al desglose con **Agregar
 información**.
 
@@ -305,27 +371,46 @@ Si el punto de venta lo tiene activado (ver *Configuración*), debajo del pago y
 voucher en letra pequeña y en dos columnas, solo con lo que sirve para un reclamo: franquicia,
 últimos 4, aprobación, recibo, RRN, fecha y hora y, en crédito, las cuotas. No se imprimen el código
 ni la dirección del comercio, la terminal ni el IVA del pago (ya está en la factura). Un pago
-conciliado a mano muestra la aprobación y el recibo digitados.
+recuperado a mano muestra la aprobación y el recibo digitados.
 
 .. figure:: ../static/description/08_pago_conciliado.png
-   :alt: Ficha del pago: respuesta del datáfono y conciliación
+   :alt: Ficha del pago: respuesta del datáfono y recuperación
 
-   Ficha del pago: respuesta del datáfono y conciliación
+   Ficha del pago: respuesta del datáfono y recuperación
+
+Si un datáfono falla con la caja abierta
+----------------------------------------
+
+Si cambió la IP del PC del puente, el puerto o el nombre de la terminal, no hace falta cerrar la
+caja: un responsable abre *Punto de venta › Configuración › Datáfonos Credibanco*, corrige el
+datáfono y guarda. El **siguiente cobro** (o anulación) ya sale con el dato nuevo, sin recargar el
+POS. Un cobro que ya estaba esperando respuesta termina con la configuración con la que salió.
+
+Si lo que cambió fue la IP del **datáfono**, se corrige en el ``tcpIp.ini`` del puente y se reinicia
+el puente (``docker compose restart``); tampoco obliga a cerrar la caja.
 
 Solución de problemas
 ---------------------
 
 - **«Error en la petición al datafono» en todos los cobros.** El navegador no llega al puente.
-  Revisar que el puente esté corriendo, que *Host del puente* y *Puerto* apunten a ese PC y que el
-  *Nombre de la terminal* exista en su ``tcpIp.ini``. El POS usa siempre ``ws://``: si se abre por
+  Revisar que el puente esté corriendo, que *Host del puente* y *Puerto* del datáfono apunten a ese
+  PC y que el *Nombre de la terminal* exista en su ``tcpIp.ini``. Se corrige en *Datáfonos Credibanco*
+  sin cerrar la caja. El POS usa siempre ``ws://``: si se abre por
   https, el navegador de la caja debe permitir contenido inseguro hacia el puente.
 - **El datáfono nunca toma la venta y responde 05.** El datáfono no llega al puente: revisar en su
   menú técnico (opción 3) la *IP host caja* (la del PC) y el puerto ``8013``, y que la IP del datáfono
   coincida con la de ``tcpIp.ini``.
-- **«Falta el nombre de la terminal».** El método no tiene *Nombre de la terminal*; el POS no envió
-  nada. En staging es lo esperado: la neutralización lo vacía.
-- **«Venta pendiente en el datáfono».** Hay una venta sin conciliar en ese datáfono. Conciliarla
-  desde su pedido con *Conciliar venta*.
+- **«Falta el nombre de la terminal».** El datáfono del método no tiene *Nombre de la terminal*; el
+  POS no envió nada. Completarlo en *Datáfonos Credibanco* y volver a cobrar, con la caja abierta. En
+  staging es lo esperado: la neutralización lo vacía.
+- **«Datáfono archivado».** El datáfono del método está archivado: no recibe ventas nuevas, pero
+  sí anulaciones de lo ya cobrado. Reactivarlo en *Datáfonos Credibanco* (filtro *Archivados*) o
+  asignar otro al método con la caja cerrada.
+- **«Falta configurar el datáfono del método».** El método no tiene datáfono asignado; el POS no
+  envió nada. Asignarlo en el método de pago con la caja cerrada o cobrar con otro medio.
+- **«Venta pendiente en el datáfono».** Hay una venta sin respuesta en ese datáfono. Recuperarla
+  desde su pedido con *Recuperar venta*; si su pedido ya no está, con *Tipo de pago › Recuperar
+  venta* en el pedido del cliente.
 - **«El número de caja excede el protocolo».** La sesión y el cajero forman un número de más de 10
   caracteres. No se puede cobrar con el datáfono en esa sesión; avisar a IT.
 - **«Impuestos no reconocidos».** Algún producto tiene impuestos de un grupo que no empieza por
@@ -373,17 +458,26 @@ Limitaciones conocidas
   puente pueden obligarse a conciliar.
 - **Impuestos mixtos.** Si el pedido tiene al menos un impuesto IVA, INC o Impoconsumo, los de otros
   grupos no se informan y el cobro sigue, como en 17.
-- **Interfaz.** La lista *Credibanco Settings* muestra todos los métodos de pago y algunos títulos en
-  inglés. Los mensajes del POS están en español en el código, sin traducción.
+- **Interfaz.** Algunos títulos del método de pago siguen en inglés. Los mensajes del POS están en
+  español en el código, sin traducción.
+- **Columnas viejas del método.** Tras la migración a 19.0.1.2.0, ``pos_payment_terminal_name``,
+  ``pos_ip_host``, ``pos_websocket_port`` y ``credibanco_timeout`` quedan en la tabla
+  ``pos_payment_method`` sin uso, como respaldo. Borrarlas en una versión posterior.
+- **Nombre de terminal repetido.** No hay restricción de unicidad por compañía: en staging hay dos
+  datáfonos ``datafzg`` (crédito en 8081, débito en 8080) que la migración deja separados. Unirlos a
+  mano y, con los datos limpios, evaluar la restricción.
 
 Componentes
 -----------
 
-- ``models/pos_payment_methods.py``: terminal ``credibanco`` en la selección del núcleo, campos del
-  datáfono (nombre, host, puerto, espera, recuperación automática), validaciones, carga al POS, mapa
-  de impuestos por grupo y RPC de la venta pendiente (``credibanco_set_pending``,
-  ``credibanco_clear_pending``, ``credibanco_get_pending``).
-- ``models/pos_credibanco_pending.py``: venta pendiente por método (``pos.credibanco.pending``, una por
+- ``models/pos_credibanco_terminal.py``: el datáfono (``pos.credibanco.terminal``): nombre de la
+  terminal, host, puerto, espera, recuperación automática, validaciones e historial. Editable con
+  la caja abierta.
+- ``models/pos_payment_methods.py``: terminal ``credibanco`` en la selección del núcleo, datáfono del
+  método y sus campos ``related``, carga al POS, mapa de impuestos por grupo y RPC de la venta
+  pendiente (``credibanco_set_pending``, ``credibanco_clear_pending``, ``credibanco_get_pending``, que
+  también devuelve la configuración vigente del datáfono).
+- ``models/pos_credibanco_pending.py``: venta pendiente (``pos.credibanco.pending``, una por
   datáfono). La escriben los RPC con ``sudo`` y bloqueo de fila; el POS solo la lee.
 - ``models/pos_payment.py``: campos ``credibanco_*`` del pago (aprobación, franquicia, respuesta, venta
   pendiente, 42/53/83 enviados, anulación, conciliación) y el sello
@@ -391,8 +485,9 @@ Componentes
 - ``models/pos_payment_credibanco.py`` y ``static/data/fields_credibanco.json``: desglose de la
   respuesta y etiquetas de cada posición.
 - ``wizard/``: *Agregar información*, solo para responsables del POS.
-- ``views/``: bloque del método de pago, menú *Credibanco Settings*, grupos «Información del
-  datáfono» y «Conciliación» del pago, columna de franquicia y filtro «Conciliados manualmente».
+- ``views/``: datáfono (lista, formulario e historial), bloque del método de pago, menú *Datáfonos
+  Credibanco*, grupos «Información del
+  datáfono» y «Recuperación de venta» del pago, columna de franquicia y filtro «Recuperadas manualmente».
 - ``static/src/app/utils/payment/credibanco_protocol.js``: tramas 01/02/00, LRC, lectura de
   respuestas, lista de rechazos definitivos, ``answerMatches`` y mensajes por código. Sin
   dependencias de Odoo.
@@ -409,10 +504,11 @@ Componentes
   conciliación al arrancar el POS.
 - ``static/src/app/components/popups/closing_popup/``: impide cerrar la caja con esos pedidos.
 - ``static/src/app/screens/payment_screen/``: tipo de pago, bloqueos de borrado y de *Forzar
-  terminación*, y botones *Enviar a Datafono* / *Conciliar venta*.
-- ``migrations/``: 19.0.1.0.0 (desde 17), 19.0.1.0.5 y 19.0.1.1.0 (espera de respuesta).
-- ``data/neutralize.sql``: en una base neutralizada, métodos sin nombre de terminal y con un host que
-  no resuelve.
+  terminación*, y botones *Enviar a Datafono* / *Recuperar venta*.
+- ``migrations/``: 19.0.1.0.0 (desde 17), 19.0.1.0.5 y 19.0.1.1.0 (espera de respuesta) y
+  19.0.1.2.0 (datáfonos).
+- ``data/neutralize.sql``: en una base neutralizada, datáfonos sin nombre de terminal y con un host que
+  no resuelve (también las columnas viejas si la base aún no migró).
 - ``tools/credibanco_fake_terminal.py``: simulador de datáfono para desarrollo (`--outcome approved |
   rejected | no-answer | pending | recover | bre-b | unknown-code | empty-answer | bad-lrc`,
   ``--selftest``). Odoo no lo carga.
@@ -440,12 +536,54 @@ Notas para mantenimiento
   ``afterProcessServerData``, ``ClosePosPopup.closeSession`` y la plantilla
   ``point_of_sale.PaymentScreenPaymentLines``.
 - **Tests.** ``tests/test_pos_payment_method.py`` (configuración, venta pendiente con sesión abierta,
-  sello de conciliación, migración, neutralización, impuestos) y 49 pruebas Hoot en
+  sello de conciliación, migración, neutralización, impuestos),
+  ``tests/test_credibanco_terminal.py`` (datáfono, edición con la caja abierta, venta pendiente por
+  datáfono, migración 19.0.1.2.0) —78 pruebas en total— y 86 pruebas Hoot en
   ``static/tests/unit/`` (tramas reales byte a byte, conciliación, terminal, recarga):
   ``/web/tests?filter=pos_api_credibanco``.
 
 Changelog
 =========
+
+19.0.1.2.1
+----------
+
+- **Recuperar venta desde «Tipo de pago».** Una venta que quedó en el aire cuando el POS se apagó y
+  cuyo pedido no volvió (otro equipo, navegador limpio, pedido eliminado) se registra en el pedido
+  del cliente con F1 Consulta, con el método con que se envió (crédito o débito). Exige una venta
+  pendiente en el servidor, que no esté en curso, que su pedido no siga en la caja con el pago
+  pendiente y que el monto no supere el saldo. Antes el POS solo decía «avise al administrador».
+- **Una venta liberada o recuperada no se registra dos veces.** La recuperación desde el pedido
+  viejo, si este reaparece, ya no acepta «APROBADA» cuando el servidor confirma que esa venta se
+  liberó o se recuperó en otro pedido.
+- **«Recuperar», no «Conciliar»**, en el POS y en el backend: en contabilidad conciliar significa
+  otra cosa. Botón *Recuperar venta*; en el pago, *Origen del resultado* (*Datáfono* o
+  *Recuperación manual*), *Recuperada por/el*, *Nota de recuperación* y filtro *Recuperadas
+  manualmente*. Solo cambian etiquetas: campos y valores guardados siguen iguales, sin migración.
+- El aviso de venta pendiente ya no dice «espere unos minutos» cuando la venta lleva más que la
+  espera del datáfono.
+
+19.0.1.2.0
+----------
+
+- **Datáfono como registro propio** (*Punto de venta › Configuración › Datáfonos Credibanco*):
+  nombre de la terminal, host y puerto del puente, espera y recuperación automática. Se edita **con
+  la caja abierta** y el POS lo aplica en el siguiente cobro, anulación o recuperación, sin recargar:
+  el núcleo no deja editar un método de pago con sesiones abiertas, y un datáfono que fallaba
+  obligaba a cerrar la caja. Cambios con historial (quién y cuándo).
+- El método de pago elige su **Datáfono**; los cinco campos de antes quedan en solo lectura con los
+  mismos nombres técnicos (lo que carga el POS no cambia).
+- **Crédito y débito pueden compartir datáfono.** La venta pendiente es **una por datáfono**, no por
+  método: una venta por débito sin respuesta bloquea también el crédito del mismo equipo, en el
+  servidor y en la pestaña sin conexión.
+- Un datáfono archivado no recibe ventas nuevas (lo rechaza el servidor) y el POS lo informa; la
+  anulación, la cancelación y la recuperación de cobros ya hechos siguen permitidas.
+- Un método sin datáfono asignado avisa «Falta configurar el datáfono del método» en lugar de «No
+  se pudo verificar el datáfono».
+- Migración: un datáfono por caja y nombre de terminal a partir de los métodos existentes; cajas
+  distintas no se fusionan aunque repitan nombre, y ante puertos distintos en la misma caja manda
+  ``8080`` (ver *Instalación › Migración*). Las ventas pendientes que se descartan quedan en el log
+  una por una. Neutralización sobre la tabla nueva, válida antes y después de migrar.
 
 19.0.1.1.1
 ----------
@@ -598,6 +736,7 @@ Credits
 Authors
 -------
 
+- Miguel Bolivar
 - Libertario Coffee Roasters
 
 Contributors

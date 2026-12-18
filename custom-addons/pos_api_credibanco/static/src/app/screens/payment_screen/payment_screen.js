@@ -10,9 +10,13 @@ import { NumberPopup } from "@point_of_sale/app/components/popups/number_popup/n
 import { formatCurrency } from "@web/core/currency";
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 import { isCredibancoVoidable } from "@pos_api_credibanco/app/screens/payment_screen/payment_lines/payment_lines";
+import { recoverSalePending } from "@pos_api_credibanco/app/utils/payment/credibanco_reconcile";
 
 // Statuses in which the core itself sends the protocol cancellation on delete.
 const TERMINAL_BUSY_STATUSES = ["waiting", "waitingCard", "timeout", "waitingCancel"];
+
+// «Tipo de pago» → «Recuperar venta»: no es un monto, es otra acción.
+const RECOVER = "recover";
 
 /**
  * A Credibanco line whose sale never got a final answer: the terminal may have
@@ -29,9 +33,11 @@ function isPendingCredibancoLine(line) {
 /**
  * Credibanco on the payment screen: the anulación guard.
  *
- * - A sale without a final answer opens the guided reconciliation (MOD-3) from
- *   its «Conciliar venta» button, or at boot for a sale left pending by a
- *   reload; the order itself cannot be validated while one is pending.
+ * - A sale without a final answer opens the guided recovery (MOD-3) from its
+ *   «Recuperar venta» button, or at boot for a sale left pending by a reload;
+ *   the order itself cannot be validated while one is pending.
+ * - «Tipo de pago» › «Recuperar venta» (19.0.1.2.1) brings to this order a
+ *   pending sale whose own order is gone (`recoverSalePending`).
  * - Anulación guard: cancelling a Credibanco payment registers a compensating
  *   negative line (the Odoo 17 way, kept for the bank statement and accounting).
  *   That line has no electronic status, so the core would otherwise show its
@@ -65,6 +71,10 @@ patch(PaymentScreen.prototype, {
      * La orden no se valida sola si la caja tiene desactivado «Validar orden
      * automáticamente» (Ajustes del POS, `auto_validate_terminal_payment`):
      * así el cobro aprobado se puede anular desde la línea antes de validar.
+     *
+     * 19.0.1.2.1: la tercera opción, «Recuperar venta», no envía nada al
+     * datáfono: registra en este pedido una venta ya enviada cuyo pedido se
+     * perdió, con lo que muestra F1 Consulta.
      */
     async addNewPaymentLine(paymentMethod) {
         if (
@@ -89,6 +99,9 @@ patch(PaymentScreen.prototype, {
         if (amount === null) {
             return false;
         }
+        if (amount === RECOVER) {
+            return await this._recoverCredibancoSale(order, paymentMethod);
+        }
         const added = await super.addNewPaymentLine(paymentMethod);
         const line = this.paymentLines.at(-1);
         if (!added || !line || line.payment_method_id !== paymentMethod) {
@@ -101,10 +114,30 @@ patch(PaymentScreen.prototype, {
     },
 
     /**
-     * «Tipo de pago»: total (el saldo) o parcial (monto digitado, mayor que 0
-     * y no mayor que el saldo; igual al saldo es un pago total).
+     * «Recuperar venta»: la línea la crea el núcleo con el método con que se
+     * envió la venta (puede ser el otro método del mismo datáfono) y nunca se
+     * envía al datáfono; `recoverSalePending` la deja aprobada.
+     */
+    async _recoverCredibancoSale(order, paymentMethod) {
+        return await recoverSalePending(this.pos, order, paymentMethod, async (method, amount) => {
+            const added = await super.addNewPaymentLine(method);
+            const line = this.paymentLines.at(-1);
+            if (!added || !line || line.payment_method_id !== method) {
+                return null;
+            }
+            line.setAmount(amount);
+            this.numberBuffer.set(String(amount));
+            return line;
+        });
+    },
+
+    /**
+     * «Tipo de pago»: total (el saldo), parcial (monto digitado, mayor que 0
+     * y no mayor que el saldo; igual al saldo es un pago total) o recuperar
+     * una venta ya enviada al datáfono.
      *
-     * @returns {Promise<Number|null>} monto a cobrar, o null si se canceló
+     * @returns {Promise<Number|String|null>} monto a cobrar, `RECOVER`, o null
+     *   si se canceló
      */
     async _askCredibancoAmount(order, due) {
         const money = (value) => formatCurrency(value, order.currency.id);
@@ -113,10 +146,14 @@ patch(PaymentScreen.prototype, {
             list: [
                 { id: 1, label: _t("Pago total (%s)", money(due)), item: "total" },
                 { id: 2, label: _t("Pago parcial"), item: "partial" },
+                { id: 3, label: _t("Recuperar venta"), item: RECOVER },
             ],
         });
         if (kind === "total") {
             return due;
+        }
+        if (kind === RECOVER) {
+            return RECOVER;
         }
         if (kind !== "partial") {
             return null;
@@ -191,7 +228,7 @@ patch(PaymentScreen.prototype, {
             title: _t("Venta pendiente en el datáfono"),
             body: _t(
                 "Este pago tiene una venta sin respuesta final: puede estar " +
-                    "aprobada en el terminal. Use «Conciliar venta» para conocer " +
+                    "aprobada en el terminal. Use «Recuperar venta» para conocer " +
                     "su estado.\n\n" +
                     "Elimínelo solo si ya verificó en el datáfono (F1 Consulta) " +
                     "que la venta NO fue aprobada."
@@ -204,7 +241,7 @@ patch(PaymentScreen.prototype, {
         }
         // A2: la pendiente del servidor se libera con la línea. Si quedara, el
         // datáfono seguiría bloqueado para toda la caja con un pedido que ya
-        // no tiene botón «Conciliar venta». Sin servidor queda allá y se
+        // no tiene botón «Recuperar venta». Sin servidor queda allá y se
         // resuelve en el siguiente cobro (`_resolveRemotePending`).
         const orderUuid = line.pos_order_id?.uuid;
         line.credibanco_pending_sale = "";
@@ -223,7 +260,7 @@ patch(PaymentScreen.prototype, {
             this.dialog.add(AlertDialog, {
                 title: _t("No se puede forzar el pago"),
                 body: _t(
-                    "Use «Conciliar venta» en esa línea para sincronizar el estado " +
+                    "Use «Recuperar venta» en esa línea para sincronizar el estado " +
                         "del pago con el datáfono."
                 ),
             });
@@ -245,7 +282,7 @@ patch(OrderPaymentValidation.prototype, {
             this.pos.dialog.add(AlertDialog, {
                 title: _t("Venta pendiente en el datáfono"),
                 body: _t(
-                    "Hay un pago Credibanco sin respuesta final. Use «Conciliar " +
+                    "Hay un pago Credibanco sin respuesta final. Use «Recuperar " +
                         "venta» en esa línea antes de validar el pedido, para no " +
                         "cobrar dos veces ni dejar un cobro sin registrar."
                 ),

@@ -1,3 +1,40 @@
+## 19.0.1.2.1
+
+- **Recuperar venta desde «Tipo de pago».** Una venta que quedó en el aire cuando el POS se apagó y
+  cuyo pedido no volvió (otro equipo, navegador limpio, pedido eliminado) se registra en el pedido
+  del cliente con F1 Consulta, con el método con que se envió (crédito o débito). Exige una venta
+  pendiente en el servidor, que no esté en curso, que su pedido no siga en la caja con el pago
+  pendiente y que el monto no supere el saldo. Antes el POS solo decía «avise al administrador».
+- **Una venta liberada o recuperada no se registra dos veces.** La recuperación desde el pedido
+  viejo, si este reaparece, ya no acepta «APROBADA» cuando el servidor confirma que esa venta se
+  liberó o se recuperó en otro pedido.
+- **«Recuperar», no «Conciliar»**, en el POS y en el backend: en contabilidad conciliar significa
+  otra cosa. Botón *Recuperar venta*; en el pago, *Origen del resultado* (*Datáfono* o
+  *Recuperación manual*), *Recuperada por/el*, *Nota de recuperación* y filtro *Recuperadas
+  manualmente*. Solo cambian etiquetas: campos y valores guardados siguen iguales, sin migración.
+- El aviso de venta pendiente ya no dice «espere unos minutos» cuando la venta lleva más que la
+  espera del datáfono.
+
+## 19.0.1.2.0
+
+- **Datáfono como registro propio** (*Punto de venta › Configuración › Datáfonos Credibanco*):
+  nombre de la terminal, host y puerto del puente, espera y recuperación automática. Se edita **con
+  la caja abierta** y el POS lo aplica en el siguiente cobro, anulación o recuperación, sin recargar:
+  el núcleo no deja editar un método de pago con sesiones abiertas, y un datáfono que fallaba
+  obligaba a cerrar la caja. Cambios con historial (quién y cuándo).
+- El método de pago elige su **Datáfono**; los cinco campos de antes quedan en solo lectura con los
+  mismos nombres técnicos (lo que carga el POS no cambia).
+- **Crédito y débito pueden compartir datáfono.** La venta pendiente es **una por datáfono**, no por
+  método: una venta por débito sin respuesta bloquea también el crédito del mismo equipo, en el
+  servidor y en la pestaña sin conexión.
+- Un datáfono archivado no recibe ventas nuevas (lo rechaza el servidor) y el POS lo informa; la
+  anulación, la cancelación y la recuperación de cobros ya hechos siguen permitidas.
+- Un método sin datáfono asignado avisa «Falta configurar el datáfono del método» en lugar de «No
+  se pudo verificar el datáfono».
+- Migración: un datáfono por caja y nombre de terminal a partir de los métodos existentes; cajas
+  distintas no se fusionan aunque repitan nombre, y ante puertos distintos en la misma caja manda
+  `8080` (ver *Instalación › Migración*). Las ventas pendientes que se descartan quedan en el log
+  una por una. Neutralización sobre la tabla nueva, válida antes y después de migrar.
 ## 19.0.1.1.1
 
 Ajustes pedidos por el checklist de certificación de Credibanco (IMP318-FT007, módulo 3).

@@ -1,6 +1,6 @@
 {
     'name': 'POS API Credibanco',
-    'version': '19.0.1.1.1',
+    'version': '19.0.1.2.1',
     'summary': 'Integration of the payment terminal with the Credibanco API in the POS.',
     'description': '''
 Credibanco Payment Terminal Integration
@@ -18,9 +18,11 @@ sale:
     'author': "Miguel Bolivar, Libertario Coffee Roasters",
     'website': "https://www.libertariocoffee.com",
     'category': 'Sales/Point of Sale',
-    'depends': ['point_of_sale'],
+    'depends': ['point_of_sale', 'mail'],
     'data': [
         'security/ir.model.access.csv',
+        'security/pos_credibanco_terminal_security.xml',
+        'views/pos_credibanco_terminal_views.xml',
         'views/pos_payment_method_credibanco_views.xml',
         'views/pos_payment_views_credibanco.xml',
         'views/pos_settings_credibanco.xml',
@@ -37,6 +39,7 @@ sale:
         'static/description/07_conciliacion_aprobada.png',
         'static/description/08_pago_conciliado.png',
         'static/description/09_voucher_recibo.png',
+        'static/description/10_datafono.png',
     ],
     'assets': {
         'point_of_sale._assets_pos': [

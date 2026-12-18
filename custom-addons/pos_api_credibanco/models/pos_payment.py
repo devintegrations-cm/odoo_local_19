@@ -96,33 +96,36 @@ class PosPayment(models.Model):
     # todos sus campos al POS y `readonly` solo protege la interfaz.
     credibanco_reconciliation = fields.Selection(
         [
-            ("terminal", "Terminal"),
-            ("manual", "Manual"),
+            ("terminal", "Datáfono"),
+            ("manual", "Recuperación manual"),
         ],
-        string="Conciliación",
+        # 19.0.1.2.1: «Recuperación», no «Conciliación»: en contabilidad
+        # conciliar es cuadrar banco contra libros. Solo cambian etiquetas; los
+        # nombres técnicos y los valores guardados siguen iguales.
+        string="Origen del resultado",
         # Sin default (M-5): un default llenaría la columna en todos los pagos
         # existentes al actualizar, efectivo incluido. Se pone «terminal» solo
         # cuando se registra una respuesta del datáfono.
         copy=False,
-        help="How this payment's outcome was established: an answer of the "
-             "terminal itself, or the guided reconciliation after an uncertain "
-             "result.",
+        help="Cómo quedó establecido el resultado del pago: la respuesta del "
+             "datáfono, o la recuperación guiada (F1 Consulta) tras un "
+             "resultado incierto.",
     )
     credibanco_reconciled_by = fields.Many2one(
         "res.users",
-        string="Conciliado por",
+        string="Recuperada por",
         readonly=True,
         copy=False,
     )
     credibanco_reconciled_at = fields.Datetime(
-        string="Conciliado el",
+        string="Recuperada el",
         readonly=True,
         copy=False,
     )
     credibanco_reconciliation_note = fields.Char(
-        string="Nota de conciliación",
+        string="Nota de recuperación",
         copy=False,
-        help="Option chosen in the guided reconciliation.",
+        help="Opción elegida en la recuperación guiada.",
     )
     credibanco_reconciled_cashier = fields.Char(
         string="Cajero responsable",

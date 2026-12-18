@@ -10,6 +10,19 @@ BRIDGE_WORST_CASE = 30 + 90
 NEW_DEFAULT = 150
 
 
+def _column_exists(cr, table, column):
+    cr.execute(
+        """
+        SELECT 1
+          FROM information_schema.columns
+         WHERE table_name = %s
+           AND column_name = %s
+        """,
+        (table, column),
+    )
+    return bool(cr.fetchone())
+
+
 def migrate(cr, version):
     """Raise the answer timeout of the Credibanco methods below the bridge's own.
 
@@ -21,6 +34,13 @@ def migrate(cr, version):
     chosen on purpose is kept.
     """
     if not version:
+        return
+    # Base que llegó sin la columna (la 19.0.1.0.0 no corrió): nada que subir.
+    if not _column_exists(cr, "pos_payment_method", "credibanco_timeout"):
+        _logger.warning(
+            "pos_api_credibanco 19.0.1.0.5 post-migration: falta "
+            "pos_payment_method.credibanco_timeout; se omite."
+        )
         return
     cr.execute(
         """

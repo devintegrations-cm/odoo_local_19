@@ -39,3 +39,15 @@
 - **19.0.1.1.0** (`post-migration.py`): espera de respuesta por debajo de 160 s → 160 s; un valor
   mayor elegido a mano se respeta. El modelo `pos.credibanco.pending` y los campos de conciliación
   y franquicia se crean vacíos.
+- **19.0.1.2.0** (`post-migration.py`): crea los **datáfonos** (`pos.credibanco.terminal`) con la
+  configuración de los métodos Credibanco y enlaza cada método con el suyo. El datáfono es el
+  equipo de **una caja**: los métodos de la misma caja con el mismo nombre de terminal (crédito y
+  débito) quedan en un solo datáfono; cajas distintas nunca se fusionan, aunque repitan el nombre.
+  Si los métodos de un grupo difieren en host o puerto, el datáfono toma la configuración del que
+  está en `8080` (si ninguno o varios, la del de menor id) y el log avisa lo descartado. Un método
+  sin nombre de terminal (neutralizado) o sin caja tiene su propio datáfono. La espera queda en
+  160 s como mínimo y la recuperación automática encendida solo si todos los métodos del grupo la
+  tenían. La venta pendiente pasa a ser una por datáfono: las que sobran o son de métodos que ya no
+  son Credibanco se borran con un aviso en el log por cada una (revisar F1 Consulta). Se puede
+  ejecutar más de una vez. Las columnas viejas del método quedan en la base sin uso, como
+  respaldo.

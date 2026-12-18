@@ -147,6 +147,10 @@ export class PaymentCredibanco extends PaymentInterface {
         // servidor vive en pos.credibanco.pending y solo la escriben los RPC.
         this._pendingSentAt = null;
         this._pendingAnulationAt = null;
+        // 19.0.1.2.0 (C-2): configuración fresca del datáfono, leída del
+        // servidor antes de cada cobro. Vacía al entrar: mientras tanto manda
+        // la del método cargado con la sesión.
+        this._freshConfig = {};
     }
 
     get fastPayments() {
@@ -172,6 +176,14 @@ export class PaymentCredibanco extends PaymentInterface {
             return reconcileSalePending(this.pos, line, this);
         }
 
+        // M-8: un método sin datáfono no puede cobrar; el servidor tampoco
+        // respondería la consulta y el aviso sería «no se sabe si está libre».
+        const unassigned = this._unassignedProblem();
+        if (unassigned) {
+            this._alert(unassigned.title, unassigned.body);
+            return false;
+        }
+
         // C-2: mientras el datáfono tenga una venta pendiente —de este pedido
         // o de otro, en esta pestaña o en otra— no se envía ningún cobro.
         // A1: primero las líneas de esta pestaña, que no dependen del
@@ -187,10 +199,18 @@ export class PaymentCredibanco extends PaymentInterface {
             });
             return false;
         }
-        const { pending, failed } = await readMethodPending(this.pos, this.paymentMethod);
+        const { pending, terminal, failed } = await readMethodPending(
+            this.pos,
+            this.paymentMethod
+        );
         if (failed) {
             this._alertPendingUnknown();
             return false;
+        }
+        // C-2: el datáfono se reconfiguró con la caja abierta: el cambio se
+        // aplica en este mismo cobro, antes de validar nada contra él.
+        if (terminal) {
+            this._applyTerminalConfig(terminal);
         }
         if (pending && !(await this._resolveRemotePending(pending))) {
             return false;
@@ -257,6 +277,9 @@ export class PaymentCredibanco extends PaymentInterface {
             // Nothing was ever sent to the terminal for this line.
             return true;
         }
+        // C-2: la configuración fresca se aplica también aquí: esta ruta no
+        // pasa por sendPaymentRequest.
+        await this._refreshTerminalConfig();
         // No expectation here: the answer of an anulación (OUTPUT_FIELDS_02)
         // carries the terminal reference (43), which a sale that never answered
         // does not have yet.
@@ -356,6 +379,9 @@ export class PaymentCredibanco extends PaymentInterface {
         if (!confirmed) {
             return false;
         }
+        // C-2: configuración fresca del datáfono antes de salir la trama
+        // (esta ruta no pasa por sendPaymentRequest).
+        await this._refreshTerminalConfig();
         // The anulación of an approved payment can be matched: the terminal
         // returns its own reference (43) in the answer, and we stored it.
         // MOD-3: la hora se guarda para la conciliación guiada, por si la
@@ -492,6 +518,17 @@ export class PaymentCredibanco extends PaymentInterface {
             line.getAmount(),
             line.pos_order_id?.uuid
         );
+        if (registered.archived) {
+            // I-2: el datáfono se archivó entre la consulta y el registro (o
+            // la pestaña tenía la configuración vieja): no se envía nada.
+            line.credibanco_pending_sale = "";
+            this._applyTerminalConfig(registered.archived);
+            const problem = this._configProblem();
+            if (problem) {
+                this._alert(problem.title, problem.body);
+            }
+            return false;
+        }
         if (registered.blocked) {
             // R-13: otra pestaña registró una venta de otro pedido en este
             // datáfono entre la consulta y el registro. No se envía nada.
@@ -505,6 +542,14 @@ export class PaymentCredibanco extends PaymentInterface {
             return false;
         }
         this._pendingSentAt = registered.pendingAt;
+        if (registered.pendingAt) {
+            // 19.0.1.2.1: la línea sabe que su venta quedó en el servidor. Solo
+            // así la recuperación puede afirmar, si el servidor ya no la tiene,
+            // que se liberó o se recuperó en otro pedido (no registrarla dos
+            // veces). No viaja al datáfono: las tramas se arman por posición.
+            positions.registered = true;
+            line.credibanco_pending_sale = JSON.stringify(positions);
+        }
 
         // The answer of a sale carries 42 (and, with the v1 bridge, 53) back
         // (functionsFields.ini: OUTPUT_FIELDS_01), so the response can be matched
@@ -573,13 +618,13 @@ export class PaymentCredibanco extends PaymentInterface {
 
     /**
      * Venta enviada sin respuesta definitiva. Con «Recuperación automática»
-     * encendida en el método se pide primero la última transacción al datáfono
+     * encendida en el datáfono se pide primero la última transacción al datáfono
      * (función 00); si no confirma el cobro, o con la opción apagada, se abre
      * la conciliación guiada (MOD-3). La recuperación nunca reemplaza a la
      * conciliación: solo la evita cuando el datáfono responde en firme.
      */
     async _resolveUncertainSale(line) {
-        if (this.paymentMethod.credibanco_auto_recovery) {
+        if (this._terminalConfig().autoRecovery) {
             const values = await this._autoRecoverSale(line);
             if (values) {
                 return applyRecoveredSale(this.pos, line, this, values);
@@ -603,6 +648,8 @@ export class PaymentCredibanco extends PaymentInterface {
             cashRegister: { value: pending[ANSWER.TERMINAL_ID] },
             numberTransaction: { value: pending[ANSWER.TRANSACTION_NUMBER] },
         });
+        // C-2: configuración fresca antes de preguntarle al datáfono.
+        await this._refreshTerminalConfig();
         const result = await this._withWaiting(_t(MSG17.waitRecover), () =>
             this._send(TRANSACTION.RECOVER, {}, expect)
         );
@@ -722,7 +769,10 @@ export class PaymentCredibanco extends PaymentInterface {
      */
     async _send(type, fields, expect = null, { identifyApproval = false } = {}) {
         this._lastSendFailure = null;
-        const problem = this._configProblem();
+        // M-3: un datáfono archivado no recibe ventas nuevas, pero la
+        // anulación, la cancelación y la recuperación de cobros ya hechos
+        // siguen saliendo: archivarlo no puede dejar un cobro sin salida.
+        const problem = this._configProblem({ newSale: type === TRANSACTION.SALE });
         if (problem) {
             return { code: "", notSent: true, ...problem };
         }
@@ -999,35 +1049,113 @@ export class PaymentCredibanco extends PaymentInterface {
 
     /**
      * Terminal name, bridge host and port (with Odoo 17's fallbacks for an
-     * empty host or port, DEFAULTS17), and the answer timeout.
+     * empty host or port, DEFAULTS17), the answer timeout, the automatic
+     * recovery flag and whether the terminal is archived.
+     *
+     * 19.0.1.2.0: los valores frescos leídos del servidor (`_freshConfig`,
+     * que trae `credibanco_get_pending`) mandan sobre los del método cargado
+     * con la sesión: así un cambio hecho con la caja abierta se aplica en el
+     * siguiente cobro (C-2). Un valor fresco vacío también manda (un nombre
+     * borrado debe seguir viéndose como vacío).
      */
     _terminalConfig() {
         const method = this.paymentMethod;
+        const fresh = this._freshConfig || {};
         const text = (value) => (value ? String(value).trim() : "");
+        const pick = (freshKey, methodField) =>
+            fresh[freshKey] !== undefined && fresh[freshKey] !== null
+                ? fresh[freshKey]
+                : method[methodField];
         return {
-            name: text(method.pos_payment_terminal_name),
-            host: text(method.pos_ip_host) || DEFAULTS17.host,
-            port: text(method.pos_websocket_port) || DEFAULTS17.port,
-            timeout: method.credibanco_timeout,
+            name: text(pick("name", "pos_payment_terminal_name")),
+            host: text(pick("host", "pos_ip_host")) || DEFAULTS17.host,
+            port: text(pick("port", "pos_websocket_port")) || DEFAULTS17.port,
+            timeout: pick("timeout", "credibanco_timeout"),
+            autoRecovery: Boolean(pick("auto_recovery", "credibanco_auto_recovery")),
+            active: fresh.active !== undefined && fresh.active !== null
+                ? Boolean(fresh.active)
+                : true,
         };
     }
 
     /**
-     * Why this method can not reach its terminal, or null. A method without a
-     * terminal name (left empty on purpose in a neutralized database, or never
-     * filled in) must not send anything.
+     * C-2: la configuración del datáfono que trajo el servidor (si trajo una)
+     * se guarda para todos los envíos de esta pestaña.
      */
-    _configProblem() {
-        if (this._terminalConfig().name) {
+    _applyTerminalConfig(terminal) {
+        if (terminal && typeof terminal === "object") {
+            this._freshConfig = terminal;
+        }
+    }
+
+    /**
+     * C-2: releer la configuración del datáfono del servidor. La usan las
+     * rutas que no pasan por sendPaymentRequest (cancelación, anulación,
+     * recuperación); si el servidor no responde, se sigue con la que había.
+     */
+    async _refreshTerminalConfig() {
+        if (!this.paymentMethod?.id) {
+            return;
+        }
+        const { terminal } = await readMethodPending(this.pos, this.paymentMethod);
+        if (terminal) {
+            this._applyTerminalConfig(terminal);
+        }
+    }
+
+    /**
+     * Por qué este método no puede llegar a su datáfono, o null. Sin nombre
+     * de terminal (vacío a propósito en una base neutralizada, o nunca
+     * configurado) no sale nada. Un datáfono archivado (su `active`) solo
+     * rechaza ventas nuevas (`newSale`): la anulación, la cancelación y la
+     * recuperación de lo ya cobrado siguen permitidas (M-3).
+     */
+    _configProblem({ newSale = true } = {}) {
+        const config = this._terminalConfig();
+        if (newSale && config.active === false) {
+            return {
+                title: _t("Datáfono archivado"),
+                body: _t(
+                    "El datáfono «%s» está archivado, así que no se envió nada " +
+                        "al equipo. Reactívelo en Punto de venta › Configuración › " +
+                        "Datáfonos Credibanco y vuelva a intentar el cobro.",
+                    config.name || this.paymentMethod.name
+                ),
+            };
+        }
+        if (config.name) {
             return null;
         }
         return {
             title: _t("Falta el nombre de la terminal"),
             body: _t(
-                "El método de pago «%s» no tiene el nombre de la terminal Credibanco, " +
+                "El datáfono «%s» no tiene el nombre de la terminal Credibanco, " +
                     "así que no se envió nada al datáfono. Configúrelo en Punto de " +
-                    "venta › Configuración › Credibanco Settings (debe coincidir con " +
-                    "el tcpIp.ini del puente) y vuelva a entrar a la caja.",
+                    "venta › Configuración › Datáfonos Credibanco (debe coincidir con " +
+                    "el tcpIp.ini del puente) y vuelva a intentar el cobro: no hace " +
+                    "falta cerrar la caja.",
+                config.name || this.paymentMethod.name
+            ),
+        };
+    }
+
+    /**
+     * M-8: el método no tiene datáfono asignado (``credibanco_terminal_key``
+     * 0, cargado con la sesión: asignarlo exige la caja cerrada). Si la clave
+     * no vino en los datos de la sesión no se presume nada.
+     */
+    _unassignedProblem() {
+        const key = this.paymentMethod?.credibanco_terminal_key;
+        if (key === undefined || key === null || key) {
+            return null;
+        }
+        return {
+            title: _t("Falta configurar el datáfono del método"),
+            body: _t(
+                "El método «%s» no tiene un datáfono Credibanco asignado, así " +
+                    "que no se envió nada. Asígnelo en Punto de venta › " +
+                    "Configuración › Métodos de pago (con la caja cerrada) o cobre " +
+                    "con otro medio.",
                 this.paymentMethod.name
             ),
         };
@@ -1079,7 +1207,7 @@ export class PaymentCredibanco extends PaymentInterface {
      * Devuelve true si el datáfono quedó libre y el cobro puede seguir.
      */
     async _resolveRemotePending(pending) {
-        const timeout = (Number(this.paymentMethod.credibanco_timeout) || 160) + 30;
+        const timeout = (Number(this._terminalConfig().timeout) || 160) + 30;
         const atMs = pending.at
             ? Date.parse(`${String(pending.at).replace(" ", "T")}Z`)
             : NaN;
@@ -1117,13 +1245,16 @@ export class PaymentCredibanco extends PaymentInterface {
         lines.push(
             hasPendingLine
                 ? _t(
-                      "No se envían cobros nuevos a este datáfono hasta conciliarla. " +
-                          "Vaya a ese pedido y pulse «Conciliar venta»."
+                      "No se envían cobros nuevos a este datáfono hasta recuperarla. " +
+                          "Vaya a ese pedido y pulse «Recuperar venta»."
                   )
-                : _t(
-                      "No se envían cobros nuevos a este datáfono hasta conciliarla. " +
-                          "Espere a que termine o intente de nuevo en unos minutos."
-                  )
+                : age > timeout
+                  ? _t("No se envían cobros nuevos a este datáfono hasta recuperarla.")
+                  : _t(
+                        "No se envían cobros nuevos a este datáfono hasta recuperarla. " +
+                            "Puede seguir en curso: espere a que termine o intente de " +
+                            "nuevo en unos minutos."
+                    )
         );
         const body = lines.join("\n");
         if (!hasPendingLine && age > timeout) {
@@ -1135,9 +1266,11 @@ export class PaymentCredibanco extends PaymentInterface {
                 body:
                     `${body}\n\n` +
                     _t(
-                        "%s y la venta lleva %s minutos sin respuesta. Antes de " +
-                            "liberarla, pulse F1 Consulta en el datáfono: si la venta " +
-                            "aparece APROBADA, no la libere y avise al administrador.",
+                        "%s y la venta lleva %s minutos sin respuesta. Pulse F1 " +
+                            "Consulta en el datáfono: si la venta aparece APROBADA, no " +
+                            "la libere; cierre este aviso y use «Recuperar venta» en " +
+                            "«Tipo de pago» para registrarla en este pedido. Si no " +
+                            "aparece, libérela.",
                         where,
                         Math.round(age / 60)
                     ),
@@ -1384,7 +1517,7 @@ export class PaymentCredibanco extends PaymentInterface {
      */
     async _withWaiting(message, operation) {
         const services = this.env.services;
-        const seconds = Number(this.paymentMethod?.credibanco_timeout) || 160;
+        const seconds = Number(this._terminalConfig().timeout) || 160;
         const token = `cb-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const body =
             `${escapeHtml(message).replace(/\n/g, "<br/>")}<br/>` +

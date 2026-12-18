@@ -18,10 +18,12 @@ export function isCredibancoVoidable(line) {
 patch(PaymentScreenPaymentLines.prototype, {
     getSendButtonLabel(line) {
         if (line.payment_method_id.use_payment_terminal === 'credibanco') {
-            // The button opens the guided reconciliation instead of charging
-            // while a sale is pending (see PaymentCredibanco.sendPaymentRequest).
+            // The button opens the guided recovery instead of charging while
+            // a sale is pending (see PaymentCredibanco.sendPaymentRequest).
+            // «Recuperar», no «Conciliar»: en contabilidad conciliar es otra
+            // cosa (19.0.1.2.1).
             if (line.credibanco_pending_sale) {
-                return _t("Conciliar venta");
+                return _t("Recuperar venta");
             }
             return _t("Enviar a Datafono");
         }

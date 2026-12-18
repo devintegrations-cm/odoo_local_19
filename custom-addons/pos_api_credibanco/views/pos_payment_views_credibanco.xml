@@ -21,9 +21,9 @@
                         </list>
                     </field>
                 </group>
-                <!-- MOD-3: quién y cuándo concilió un pago incierto, y con qué
-                     opción. Solo se llena por la conciliación guiada. -->
-                <group string="Conciliación">
+                <!-- MOD-3: quién y cuándo recuperó un pago incierto, y con qué
+                     opción. Solo se llena por la recuperación guiada. -->
+                <group string="Recuperación de venta">
                     <field name="credibanco_reconciliation"/>
                     <field name="credibanco_reconciled_by"/>
                     <field name="credibanco_reconciled_cashier"/>
@@ -62,7 +62,7 @@
         <field name="arch" type="xml">
             <field name="pos_order_id" position="after">
                 <filter name="credibanco_manual_reconciliation"
-                        string="Conciliados manualmente"
+                        string="Recuperadas manualmente"
                         domain="[('credibanco_reconciliation', '=', 'manual')]"/>
             </field>
         </field>

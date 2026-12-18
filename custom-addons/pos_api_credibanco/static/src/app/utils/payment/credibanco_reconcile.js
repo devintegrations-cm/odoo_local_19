@@ -32,6 +32,11 @@ import { CredibancoReconcilePopup } from "@pos_api_credibanco/app/components/pop
  *    que alguien la concilie de verdad.
  * 3. La anulación solo se registra si la autorización y el recibo coinciden
  *    con el pago original; si no, se vuelve a digitar sin reenviar la trama.
+ *
+ * 19.0.1.2.1: «Recuperar venta» desde «Tipo de pago» (`recoverSalePending`) lleva a un
+ * pedido cualquiera la venta pendiente cuyo pedido ya no está en la caja, y
+ * la conciliación de un pedido no acepta «APROBADA» si el servidor confirma
+ * que su venta ya se liberó o se recuperó en otro pedido.
  */
 const TEXTS = {
     titleSale: "Transacción sin respuesta final de Datafono.",
@@ -65,6 +70,62 @@ const TEXTS = {
         "La última operación del datáfono no es este cobro. No cobre de nuevo; " +
             "avise al administrador.",
     ],
+    // 19.0.1.2.1: recuperar en este pedido una venta cuyo pedido se perdió.
+    titleRecover: "Recuperar venta",
+    optionRecoveredHere: "Recuperada en otro pedido (F1 Consulta)",
+    optionReleasedAbsent: "Recuperación: no aparece en el datáfono",
+    recoverHint: "En el datáfono pulse F1 Consulta y elija lo que ve.",
+    noPendingToRecover: [
+        "No hay ventas por recuperar",
+        "Este datáfono no tiene ninguna venta enviada sin respuesta. Cobre " +
+            "normalmente.",
+    ],
+    recoverUnknown: [
+        "No se pudo consultar el datáfono",
+        "No se pudo leer la venta pendiente en el servidor. Revise la conexión " +
+            "e intente de nuevo.",
+    ],
+    recoverTooSoon: [
+        "La venta puede seguir en curso",
+        "La venta se envió hace poco y el datáfono todavía puede estar " +
+            "procesándola. Espere unos %s minuto(s) e intente de nuevo.",
+    ],
+    recoverOwnLine: [
+        "La venta está en este pedido",
+        "Esta venta pendiente es de este pedido: recupérela con «Recuperar " +
+            "venta» en su línea de pago.",
+    ],
+    recoverOtherOrder: [
+        "La venta está en otro pedido de la caja",
+        "Esta venta pendiente pertenece al pedido %s, que sigue en la caja. " +
+            "Recupérela allí con «Recuperar venta» en su línea de pago.",
+    ],
+    recoverMethodMissing: [
+        "Método de pago no disponible",
+        "La venta se envió con el método %s, que no está en esta caja. " +
+            "Recupérela desde una caja que lo tenga o avise al administrador.",
+    ],
+    recoverExceedsDue: [
+        "El monto supera el saldo",
+        "La venta del datáfono es de %s y el saldo de este pedido es %s. " +
+            "Recupérela en un pedido con ese saldo.",
+    ],
+    recoverChanged: [
+        "La venta ya no está pendiente",
+        "Otra caja concilió o liberó esta venta mientras tanto. No se " +
+            "registró nada.",
+    ],
+    recoverReleased: [
+        "Datáfono liberado",
+        "La venta no aparece en el datáfono y quedó liberada. Cobre " +
+            "normalmente.",
+    ],
+    alreadyReleased: [
+        "Esta venta ya no está pendiente",
+        "La venta de este pago ya se liberó o se recuperó en otro pedido, así " +
+            "que no se puede registrar aquí como aprobada. Si F1 Consulta la " +
+            "muestra aprobada, avise al administrador.",
+    ],
 };
 
 // R-1: en Odoo 19 luxon es una variable global, no un módulo ES (igual que
@@ -87,13 +148,17 @@ function formatSentAt(at) {
     return dt.isValid ? formatDateTime(dt) : "—";
 }
 
-function buildInfoLines({ amount, positions, sentAt }) {
-    return [
-        `${_t("Monto")}: ${money(amount)}`,
+function buildInfoLines({ amount, positions, sentAt, method = null }) {
+    const lines = [`${_t("Monto")}: ${money(amount)}`];
+    if (method) {
+        lines.push(`${_t("Método")}: ${method.name}`);
+    }
+    lines.push(
         `${_t("Caja (42)")}: ${positions[ANSWER.TERMINAL_ID] || "—"}`,
         `${_t("Transacción (53)")}: ${positions[ANSWER.TRANSACTION_NUMBER] || "—"}`,
-        `${_t("Hora del envío")}: ${formatSentAt(sentAt)}`,
-    ];
+        `${_t("Hora del envío")}: ${formatSentAt(sentAt)}`
+    );
+    return lines;
 }
 
 /**
@@ -173,10 +238,29 @@ export async function setMethodPending(pos, method, positions, amount, orderUuid
                 order_uuid: orderUuid || "",
             }
         );
-        if (result && result.ok === false) {
-            return { pendingAt: null, blocked: result.pending || {}, failed: false };
+        if (result && result.ok === false && result.archived) {
+            // I-2: el servidor no registra ventas en un datáfono archivado.
+            return {
+                pendingAt: null,
+                blocked: null,
+                archived: result.terminal || { active: false },
+                failed: false,
+            };
         }
-        return { pendingAt: result?.pending_at || null, blocked: null, failed: false };
+        if (result && result.ok === false) {
+            return {
+                pendingAt: null,
+                blocked: result.pending || {},
+                archived: null,
+                failed: false,
+            };
+        }
+        return {
+            pendingAt: result?.pending_at || null,
+            blocked: null,
+            archived: null,
+            failed: false,
+        };
     } catch (error) {
         console.warn(
             "Credibanco: no se pudo registrar la venta pendiente en el servidor",
@@ -185,6 +269,7 @@ export async function setMethodPending(pos, method, positions, amount, orderUuid
         return {
             pendingAt: null,
             blocked: null,
+            archived: null,
             failed: !(error instanceof ConnectionLostError),
         };
     }
@@ -221,41 +306,100 @@ export async function clearMethodPending(pos, method, orderUuid = null, cashier 
 }
 
 /**
- * Pendiente fresca del datáfono, leída antes de cada cobro nuevo: otra
- * pestaña puede haber conciliado (o iniciado) una venta sobre el mismo
- * terminal desde que esta pestaña cargó.
+ * Pendiente fresca del datáfono y su configuración, leídas antes de cada
+ * cobro nuevo: otra pestaña puede haber conciliado (o iniciado) una venta
+ * sobre el mismo terminal desde que esta pestaña cargó, y el datáfono puede
+ * haberse reconfigurado con la caja abierta (19.0.1.2.0, C-2).
  *
- * @returns {Promise<{pending: Object|null, failed: Boolean}>}
+ * @returns {Promise<{pending: Object|null, terminal: Object|null,
+ *   failed: Boolean}>}
  *   `failed` es un error del servidor (A1): no se sabe si el datáfono está
  *   libre y no se cobra. Sin conexión, `pending` es null y `failed` false: se
  *   deja cobrar solo si la pestaña no tiene pendientes (`findLocalPendingLine`).
+ *   `terminal` es la configuración vigente del datáfono (nombre, host, puerto,
+ *   espera, recuperación, archivado) o null si el servidor no la trajo.
+ *   `offline` distingue «sin conexión» de «el servidor dice que no hay
+ *   pendiente»: solo la segunda es una respuesta.
  */
 export async function readMethodPending(pos, method) {
     try {
-        const pending = await pos.data.call(
+        const result = await pos.data.call(
             "pos.payment.method",
             "credibanco_get_pending",
             [[method.id]]
         );
-        return { pending: pending && pending.sale ? pending : null, failed: false };
+        return {
+            pending: result && result.sale ? result : null,
+            terminal:
+                result && typeof result.terminal === "object" && result.terminal
+                    ? result.terminal
+                    : null,
+            failed: false,
+            offline: false,
+        };
     } catch (error) {
         console.warn("Credibanco: no se pudo consultar la venta pendiente", error);
-        return { pending: null, failed: !(error instanceof ConnectionLostError) };
+        const offline = error instanceof ConnectionLostError;
+        return { pending: null, terminal: null, failed: !offline, offline };
     }
+}
+
+/**
+ * 19.0.1.2.1: ¿la venta pendiente de esta línea sigue viva en el servidor?
+ *
+ * Solo se puede afirmar que no cuando la línea quedó registrada en el
+ * servidor al enviarse (`registered`, lo escribe `_runSale`) y el servidor
+ * responde que el datáfono no tiene esa venta: se liberó o se recuperó en
+ * otro pedido. Sin respuesta, o con una línea enviada sin conexión o anterior
+ * a esta versión, no se sabe y se deja conciliar como siempre.
+ *
+ * @returns {Promise<Boolean>} false solo cuando el servidor confirma que ya
+ *   no está pendiente.
+ */
+async function salePendingStillOpen(pos, line, positions) {
+    if (!positions.registered) {
+        return true;
+    }
+    const { pending, failed, offline } = await readMethodPending(
+        pos,
+        line.payment_method_id
+    );
+    if (failed || offline) {
+        return true;
+    }
+    const orderUuid = line.pos_order_id?.uuid || null;
+    return Boolean(pending && orderUuid && pending.order_uuid === orderUuid);
 }
 
 /**
  * A1: otra línea de esta pestaña con una venta sin respuesta final en el
  * mismo datáfono. Es la protección que queda cuando el servidor no responde:
  * sin ella, una segunda venta saldría con la primera sin conciliar.
+ *
+ * 19.0.1.2.0: se compara por datáfono (``credibanco_terminal_key``), no por
+ * método: crédito y débito comparten equipo y la pendiente es una sola. Sin
+ * clave (método sin datáfono o datos de sesión sin el campo) solo cuenta el
+ * mismo método: mezclar ids de método con ids de datáfono podría bloquear un
+ * equipo ajeno cuyo id coincide con el de un método.
  */
 export function findLocalPendingLine(pos, method, exceptLine = null) {
+    if (!method?.id) {
+        return null;
+    }
+    const key = method.credibanco_terminal_key || null;
+    const sameTerminal = (candidate) => {
+        const other = candidate.payment_method_id;
+        if (!other) {
+            return false;
+        }
+        return key ? other.credibanco_terminal_key === key : other.id === method.id;
+    };
     return (
         pos.models["pos.payment"].find(
             (candidate) =>
                 candidate !== exceptLine &&
-                candidate.payment_method_id?.id === method.id &&
-                candidate.credibanco_pending_sale
+                candidate.credibanco_pending_sale &&
+                sameTerminal(candidate)
         ) || null
     );
 }
@@ -383,6 +527,16 @@ export async function reconcileSalePending(pos, line, terminal) {
             normalizeRetry(line);
             return false;
         }
+        // 19.0.1.2.1: si la venta ya se liberó o se recuperó en otro pedido,
+        // registrarla aquí la contaría dos veces. Solo queda «No aparece».
+        if (!(await salePendingStillOpen(pos, line, positions))) {
+            pos.dialog.add(AlertDialog, {
+                title: _t(TEXTS.alreadyReleased[0]),
+                body: _t(TEXTS.alreadyReleased[1]),
+            });
+            normalizeRetry(line);
+            return false;
+        }
         // R-9: quien concilia queda registrado como responsable.
         const cashier = currentCashierName(pos);
         const values = {
@@ -435,6 +589,190 @@ export async function reconcileSalePending(pos, line, terminal) {
     });
     normalizeRetry(line);
     return false;
+}
+
+// ------------------------------------------------------------------
+// Recuperar una venta cuyo pedido se perdió (19.0.1.2.1)
+// ------------------------------------------------------------------
+
+/**
+ * «Recuperar venta» desde «Tipo de pago» de `order`.
+ *
+ * Caso: el POS murió con una venta en el aire y su pedido no volvió (otro
+ * equipo, navegador limpio, pedido eliminado). La venta pendiente del
+ * servidor dice qué se envió (monto, método, hora, 42 y 53); F1 Consulta en
+ * el datáfono dice qué pasó. El cajero une las dos cosas, igual que en la
+ * conciliación guiada, pero sobre el pedido que tiene abierto.
+ *
+ * Reglas:
+ * - Sin venta pendiente en el servidor no hay nada que recuperar: no se
+ *   registra un pago con tarjeta sin prueba de que salió al datáfono.
+ * - Si el pedido de la venta sigue en esta caja, se concilia allí (el pago
+ *   debe quedar en su pedido, no duplicarse en otro).
+ * - El pago se registra con el método con que se envió (crédito o débito,
+ *   lo que va a la DIAN), aunque el cajero haya tocado el otro.
+ * - El monto es el de la pendiente, no mayor que el saldo del pedido, y el
+ *   que digita el cajero desde F1 debe ser el mismo.
+ *
+ * @param {Object} pos
+ * @param {Object} order pedido donde se registra el pago
+ * @param {Object} method método Credibanco que tocó el cajero (da el datáfono)
+ * @param {Function} createLine `async (method, amount) => line|null`: crea la
+ *   línea de pago en `order` (la pantalla de pago sabe hacerlo)
+ * @returns {Promise<Boolean>} true si la venta quedó registrada aprobada
+ */
+export async function recoverSalePending(pos, order, method, createLine) {
+    const { pending, failed, offline } = await readMethodPending(pos, method);
+    if (failed || offline) {
+        await alertAndWait(pos, _t(TEXTS.recoverUnknown[0]), _t(TEXTS.recoverUnknown[1]));
+        return false;
+    }
+    if (!pending) {
+        await alertAndWait(
+            pos,
+            _t(TEXTS.noPendingToRecover[0]),
+            _t(TEXTS.noPendingToRecover[1])
+        );
+        return false;
+    }
+
+    // Una venta enviada hace menos que la espera del datáfono puede seguir en
+    // curso (otra pestaña esperando la respuesta): F1 todavía no la muestra
+    // y «No aparece» la liberaría en pleno cobro.
+    const timeout = (Number(method.payment_terminal?._terminalConfig?.().timeout) || 160) + 30;
+    const sentMs = pending.at ? Date.parse(`${String(pending.at).replace(" ", "T")}Z`) : NaN;
+    const ageSeconds = Number.isFinite(sentMs) ? (Date.now() - sentMs) / 1000 : 0;
+    if (ageSeconds <= timeout) {
+        await alertAndWait(
+            pos,
+            _t(TEXTS.recoverTooSoon[0]),
+            _t(TEXTS.recoverTooSoon[1], Math.ceil((timeout - ageSeconds) / 60))
+        );
+        return false;
+    }
+
+    // El pedido de la venta sigue en esta caja con su pago pendiente: se
+    // recupera en esa línea. Si el pedido está pero sin la línea (se eliminó),
+    // no hay dónde recuperarla allá y se sigue aquí.
+    const original = pending.order_uuid
+        ? pos.models["pos.order"].find((candidate) => candidate.uuid === pending.order_uuid)
+        : null;
+    const originalHasLine = Boolean(
+        original?.payment_ids?.some((candidate) => candidate.credibanco_pending_sale)
+    );
+    if (original && !original.finalized && originalHasLine) {
+        // El pedido de la venta está en esta caja: se concilia en su línea.
+        const own = original === order;
+        await alertAndWait(
+            pos,
+            _t(own ? TEXTS.recoverOwnLine[0] : TEXTS.recoverOtherOrder[0]),
+            own
+                ? _t(TEXTS.recoverOwnLine[1])
+                : _t(
+                      TEXTS.recoverOtherOrder[1],
+                      original.getName?.() || original.name || original.uuid
+                  )
+        );
+        return false;
+    }
+
+    const sentMethodId = pending.payment_method_id || method.id;
+    const sentMethod = pos.models["pos.payment.method"].get(sentMethodId);
+    if (!sentMethod) {
+        await alertAndWait(
+            pos,
+            _t(TEXTS.recoverMethodMissing[0]),
+            _t(TEXTS.recoverMethodMissing[1], pending.payment_method_name || sentMethodId)
+        );
+        return false;
+    }
+
+    const positions = readJson(pending.sale) || {};
+    const amount = Number(pending.amount) || 0;
+    const due = order.currency.round(order.remainingDue);
+    if (!(amount > 0) || Math.round(amount) > Math.round(due)) {
+        await alertAndWait(
+            pos,
+            _t(TEXTS.recoverExceedsDue[0]),
+            _t(TEXTS.recoverExceedsDue[1], money(amount), money(due))
+        );
+        return false;
+    }
+
+    const payload = await makeAwaitable(pos.dialog, CredibancoReconcilePopup, {
+        title: _t(TEXTS.titleRecover),
+        mode: "sale",
+        info: [
+            ...buildInfoLines({ amount, positions, sentAt: pending.at, method: sentMethod }),
+            _t(TEXTS.recoverHint),
+        ],
+    });
+    if (!payload) {
+        return false;
+    }
+    const cashier = currentCashierName(pos);
+
+    if (payload.option === "absent") {
+        // Con el pedido de la venta: libera solo esa pendiente, nunca una
+        // venta que otra caja haya registrado después.
+        await clearMethodPending(pos, sentMethod, pending.order_uuid || null, cashier);
+        await alertAndWait(pos, _t(TEXTS.recoverReleased[0]), _t(TEXTS.recoverReleased[1]));
+        return false;
+    }
+    if (payload.option !== "approved") {
+        // «Otra operación»: no se toca nada, igual que en la conciliación.
+        await alertAndWait(pos, _t(TEXTS.otherOperation[0]), _t(TEXTS.otherOperation[1]));
+        return false;
+    }
+
+    const typed = parseInt(payload.amount, 10);
+    if (!(Number.isFinite(typed) && Math.round(typed) === Math.round(amount))) {
+        await alertAndWait(
+            pos,
+            _t(TEXTS.mismatchAmount[0]),
+            _t(TEXTS.mismatchAmount[1], money(typed), money(amount))
+        );
+        return false;
+    }
+    // Mientras el cajero miraba F1, otra caja pudo conciliar o liberar la
+    // venta: se vuelve a leer y debe ser exactamente la misma.
+    const again = await readMethodPending(pos, method);
+    if (
+        !again.pending ||
+        again.pending.sale !== pending.sale ||
+        again.pending.order_uuid !== pending.order_uuid
+    ) {
+        await alertAndWait(pos, _t(TEXTS.recoverChanged[0]), _t(TEXTS.recoverChanged[1]));
+        return false;
+    }
+
+    const line = await createLine(sentMethod, amount);
+    if (!line) {
+        return false;
+    }
+    const values = {
+        [ANSWER.AUTHORIZATION_CODE]: normalizeAuthorization(payload.authorization),
+        [ANSWER.REFERENCE]: normalizeReceipt(payload.receipt),
+        [ANSWER.TOTAL]: String(Math.round(typed)),
+    };
+    // 42 y 53 de la venta original: identifican la operación en el datáfono
+    // y la anulación los necesita.
+    line.credibanco_cash_register = positions[ANSWER.TERMINAL_ID] || "";
+    line.credibanco_number_transaction = positions[ANSWER.TRANSACTION_NUMBER] || "";
+    const terminal = sentMethod.payment_terminal;
+    if (terminal?._applyApprovedSale) {
+        terminal._applyApprovedSale(line, values);
+    } else {
+        line.credibanco_approval_number = values[ANSWER.AUTHORIZATION_CODE];
+        line.credibanco_response = JSON.stringify(withoutCardData(values));
+    }
+    line.credibanco_pending_sale = "";
+    // Igual que M-2: aprobada antes de sincronizar el pedido.
+    line.handlePaymentResponse(true);
+    await clearMethodPending(pos, sentMethod, pending.order_uuid || null, cashier);
+    await stampReconciliation(pos, [line], TEXTS.optionRecoveredHere, true, cashier);
+    notifyApproved(pos);
+    return true;
 }
 
 // ------------------------------------------------------------------
